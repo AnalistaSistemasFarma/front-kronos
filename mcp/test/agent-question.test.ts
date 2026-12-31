@@ -21,6 +21,7 @@ const permission = { id_to: 27, is_blocked: false, all_topics: false, topics_jso
 let mock: MockPrisma;
 let questions: Array<Record<string, unknown>>;
 let permissions: Array<Record<string, unknown>>;
+let access: Array<Record<string, unknown>>;
 let audited: unknown[];
 const queries = () => mock.capturedRaw.map(norm);
 
@@ -31,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv('AGENT_TALKS_DEFAULT', 'open');
   questions = [{ id_from: 9, id_person: 'u-asker', id_conversation: 700, company: null, route: 'direct', lease_token: TOKEN, name: 'Asker', email: 'asker@example.com' }];
   permissions = [];
+  access = [{ id_agent: null, company: 'LABORATORIOS RYAN S.A.' }, { id_agent: 9, company: null }, { id_agent: 27, company: null }];
   audited = [];
   mock = createMockPrisma();
   mock.rawResolvers = [
@@ -38,6 +40,7 @@ beforeEach(() => {
       const text = norm(q);
       if (/FROM agent a WHERE LOWER\(a\.code\)/.test(text)) return [{ id_agent: 27, code: 'kepler', display_name: 'Kepler', id_subprocess: 90 }];
       if (/FROM agent_talk_request r/.test(text)) return questions;
+      if (/SELECT NULL AS id_agent, c\.company/.test(text)) return access;
       if (/FROM agent_talk_permission p/.test(text)) return permissions;
       if (/FROM chat_project p INNER JOIN chat_project_member m/.test(text)) {
         expect(q.values[0]).toBe('u-asker');
@@ -71,6 +74,18 @@ describe('a question of another agent as the proof of the turn', () => {
     expect(query.values).toEqual([31, 27, 'projects']);
     for (const condition of ['r.id_request =', 'r.id_to =', 'r.topic =', 'r.expires_at > SYSUTCDATETIME()', "r.status = 'working'", 'r.lease_until > SYSUTCDATETIME()', 'u.isActive = 1']) expect(norm(query)).toContain(condition);
   });
+  it('checks on each read that the person can still use the two agents', async () => {
+    await list();
+    await list();
+    const checks = mock.capturedRaw.filter((q) => norm(q).includes('SELECT NULL AS id_agent, c.company'));
+    expect(checks).toHaveLength(2);
+    expect(checks[0].values).toEqual(['u-asker', '/process/chat', 'u-asker', 9, 27]);
+    for (const condition of ['a.is_active = 1', 'suc.id_subprocess = a.id_subprocess', 'ac.id_agent = a.id_agent AND ac.id_company = cu.id_company']) expect(norm(checks[0])).toContain(condition);
+  });
+  it('reads when the person works in the company of the question', async () => {
+    questions[0].company = 'RYAN';
+    expect((await list()).isError).toBeFalsy();
+  });
   it('never sends or records the token', async () => {
     await list();
     expect(JSON.stringify(mock.capturedRaw.map((q) => q.values))).not.toContain(TOKEN);
@@ -90,6 +105,12 @@ describe('a question of another agent as the proof of the turn', () => {
     ['a block of the pair', () => { permissions = [{ ...permission, is_blocked: true }]; }],
     ['a block of the agent', () => { permissions = [{ ...permission, id_to: null, is_blocked: true }]; }],
     ['a permission that ended', () => { permissions = [{ ...permission, is_live: 0 }]; }],
+    ['a person without the chat', () => { access = access.filter((r) => r.id_agent !== null); }],
+    ['a person that lost the agent that asks', () => { access = access.filter((r) => r.id_agent !== 9); }],
+    ['a person that lost the agent that answers', () => { access = access.filter((r) => r.id_agent !== 27); }],
+    ['a person without any access', () => { access = []; }],
+    ['a person outside the company of the question', () => { questions[0].company = 'KELAB'; }],
+    ['a company without a known name', () => { questions[0].company = 'RYAN'; access[0].company = 'OTHER'; }],
     ['a permission for another topic', () => { permissions = [{ ...permission, topics_json: '[{"topic":"sales","companies":null}]' }]; }],
   ];
   it.each(cases)('refuses %s with one text and reads no project', async (_name, change) => {

@@ -78,8 +78,8 @@ export async function lateFor(agent: ChatAgentIdentity, settings: TalkSettings):
   }));
 }
 
-/** Codes that the agent that answers can give. The other ones belong to the server. `no-connection`: it has no tool or access for the topic, so it is not a permission. */
-const REFUSALS = ['person', 'personal-data', 'topic', 'limit', 'stopped', 'no-connection'];
+/** Codes that the agent that answers can give. The other ones belong to the server. `no-connection`: it has no tool or access for the topic, so it is not a permission. `no-company-connection`: it has the topic, not that company. */
+const REFUSALS = ['person', 'personal-data', 'topic', 'limit', 'stopped', 'no-connection', 'no-company-connection'];
 
 export function outcomeOf(body: Record<string, unknown> | null): Outcome {
   if (typeof body?.answer === 'string' && body.answer.trim()) {

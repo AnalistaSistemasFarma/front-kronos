@@ -155,6 +155,27 @@ describe('open by default', () => {
     script('DECLARE @area', AGENTS, [row, { ...row, from_code: 'a', to_code: 'b', id_to: 3, ends_at: '2030-01-01T00:00:00.000Z' }, { ...row, from_code: 'b', is_blocked: true }], [LINK]);
     expect((await readOrg(OPEN)).defaults).toEqual({ boss: ['b'], a: [], b: [] });
   });
+  it('an unlimited permission with the limit of the default is the default, and any other one is a line', async () => {
+    script('DECLARE @area', AGENTS, [row, { ...row, from_code: 'a', to_code: 'b', id_to: 3, max_per_day: 20 }], [LINK]);
+    const open = await readOrg(OPEN);
+    expect(open.defaults).toEqual({ boss: ['b'], a: ['b'], b: ['a'] });
+    expect(open.lines).toMatchObject([{ from: 'boss', to: 'a' }]);
+    expect((await readOrg(SETTINGS)).lines).toHaveLength(2);
+  });
+  it('the history says a block and a return to the default', async () => {
+    const entry = { from: 'A', to: 'B', before_json: null, by: 'Person', installed: 0, at: NOW };
+    const wide = { ...permission, maxPerDay: 20 };
+    script('FROM dbo.agent_talk_log', [{ ...entry, after_json: JSON.stringify(wide) }, { ...entry, after_json: JSON.stringify({ ...wide, blocked: true }) }]);
+    expect((await readOrg(OPEN)).history.map((h) => h.text)).toEqual(['Vuelve a Abierto por defecto: A le puede preguntar a B', 'Se bloqueó: A le puede preguntar a B']);
+  });
+  it('opening a blocked pair again stores no limit', async () => {
+    const shut = { ...row, from_code: 'a', to_code: 'b', id_to: 3, is_blocked: true, all_topics: false };
+    script('DECLARE @area', AGENTS, [row, shut], [LINK]);
+    const { version: now } = await readOrg(OPEN);
+    await saveOrg({ version: now, bosses: [], lines: [line('a', 'b', { maxPerDay: 20, unblock: true })] }, OPEN, ['RYAN'], 'admin@example.com');
+    expect(written('dbo.agent_talk_permission')).toMatchObject([{ from: 2, to: 3, blocked: false, all: true, limit: 20 }]);
+    expect(db.log.some((q) => q.text.includes('INSERT INTO dbo.agent_talk_log'))).toBe(true);
+  });
   it('closing one of them writes a block', async () => {
     await saveOrg({ version, bosses: [], lines: [{ from: 'a', to: 'b', open: false }] }, OPEN, ['RYAN'], 'admin@example.com');
     expect(written('dbo.agent_talk_permission')).toMatchObject([{ from: 2, to: 3, blocked: true, limit: 20 }]);

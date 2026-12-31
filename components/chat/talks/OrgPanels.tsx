@@ -6,7 +6,7 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { companyLabel } from '../../../lib/agent-controls/wording';
 import { dateField, lastDate } from '../../../lib/agent-talks/view';
 import {
-  bossOf, canAsk, dayOf, DEFAULT_WORDS, defaultLine, defaultsFrom, defaultsTo, directionOf, endOf, endWords, isBlocked, isDefault, isOpen, isPairChanged, lineOf, problemOf, ruleWords, shortCompany, summaryOf, teamOf, topicWords, withAllTopics, withDirection, withRules, withTopic,
+  bossOf, canAsk, dayOf, DEFAULT_WORDS, defaultLine, defaultsFrom, defaultsTo, directionOf, endOf, endWords, isBlocked, isDefault, isOpen, isPairChanged, lineOf, problemOf, ruleWords, shortCompany, summaryOf, teamOf, topicWords, withAllTopics, withDefault, withDirection, withLine, withRules, withTopic,
   type Direction, type OrgAgent, type OrgData, type OrgDraft, type OrgLine,
 } from '../../../lib/agent-talks/org-view';
 import { CompanyMark, Face, Facts } from './parts';
@@ -23,7 +23,8 @@ export interface OrgScreen {
   nameOf: (code: string) => string;
   picked: (pick: Pick) => boolean;
   choose: (pick: Pick) => void;
-  edit: (change: (draft: OrgDraft) => OrgDraft) => void;
+  /** `done`: a message with the way to undo it. */
+  edit: (change: (draft: OrgDraft) => OrgDraft, done?: string) => void;
   changeBoss: (code: string, boss?: string | null) => void;
   addLine: (from: string) => void;
 }
@@ -34,7 +35,7 @@ const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${name
 /** A closed line looks like no line, so the screen says it before the person opens it again. */
 export function BlockNote({ screen, from, to }: { screen: OrgScreen; from: string; to: string }) {
   if (!isBlocked(screen.data, from, to)) return null;
-  return <p className={css.risk} role='status' data-testid='org-blocked'>{`Hoy está bloqueado: ${canAsk(screen.nameOf(from), screen.nameOf(to))}. La línea quita ese bloqueo. Debe confirmarlo antes de guardar.`}</p>;
+  return <p className={css.risk} role='status' data-testid='org-blocked'>{`Hoy está bloqueado: ${canAsk(screen.nameOf(from), screen.nameOf(to))}. ${screen.data.defaults ? 'Este cambio' : 'La línea'} quita ese bloqueo. Debe confirmarlo antes de guardar.`}</p>;
 }
 
 function LineRow({ screen, line, other }: { screen: OrgScreen; line: OrgLine; other: string }) {
@@ -73,18 +74,51 @@ function Defaults({ screen, codes, pick }: { screen: OrgScreen; codes: string[];
   );
 }
 
+/** The closed directions, each one with a way to its detail and a way to open it again. */
+function Shut({ screen, codes, pair }: { screen: OrgScreen; codes: string[]; pair: (code: string) => { from: string; to: string } }) {
+  const { data, draft, nameOf, agentOf } = screen;
+  if (!codes.length) return null;
+  const why = ({ from, to }: { from: string; to: string }) =>
+    agentOf(from).blocked ? 'Bloqueo general' : isBlocked(data, from, to) ? 'Bloqueado' : isOpen(data, from, to) ? 'Cambio sin guardar' : 'Su permiso venció';
+  const reopen = ({ from, to }: { from: string; to: string }) => {
+    const next = withLine(draft, from, to, data.topics, data);
+    screen.edit(() => next, `${isDefault(next, from, to) ? `Vuelve a ${DEFAULT_WORDS}` : 'Se abre de nuevo'}: ${canAsk(nameOf(from), nameOf(to))}`);
+  };
+  return (
+    <details className={css.defaults} open={codes.length <= 5 || undefined}>
+      <summary>{`Cerrado: ${codes.length === 1 ? '1 agente' : `${codes.length} agentes`}`}<IconChevronDown size={20} aria-hidden /></summary>
+      <ul>
+        {codes.map((code) => {
+          const { from, to } = pair(code);
+          return (
+            <li key={code} className={css.shut}>
+              <UnstyledButton className={css.lineRow} onClick={() => screen.choose({ kind: 'line', a: from, b: to })} data-testid={`org-shut-${from}-${to}`}>
+                <Face agent={agentOf(code)} code={code} name={nameOf(code)} size={36} />
+                <span className={base.main}><span>{nameOf(code)}</span><span className={base.sub}>{why({ from, to })}</span></span>
+              </UnstyledButton>
+              {data.canEdit && !agentOf(from).blocked && <UnstyledButton className={base.textButton} aria-label={`Volver a abrir: ${canAsk(nameOf(from), nameOf(to))}`} onClick={() => reopen({ from, to })}>Volver a abrir</UnstyledButton>}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 export function AgentPanel({ screen, code, title }: { screen: OrgScreen; code: string; title?: ReactNode }) {
   const { data, draft, nameOf } = screen;
   const agent = screen.agentOf(code);
   const boss = bossOf(draft, code);
   const team = teamOf(draft, data.agents.map((a) => a.code), code);
   const asks = draft.lines.filter((l) => l.from === code);
-  const gets = draft.lines.filter((l) => l.to === code);
-  const [freeOut, freeIn] = [defaultsFrom(draft, code), defaultsTo(draft, code)];
+  // When the rest is open, a general block closes everything that leaves from the agent, here and in the panels of the others.
+  const stopped = (from: string) => draft.defaults !== undefined && screen.agentOf(from).blocked;
+  const gets = draft.lines.filter((l) => l.to === code && !stopped(l.from));
+  const [freeOut, freeIn] = [stopped(code) ? [] : defaultsFrom(draft, code), defaultsTo(draft, code).filter((c) => !stopped(c))];
   const others = data.agents.map((a) => a.code).filter((c) => c !== code);
   // Closed directions are the exception when the rest is open, so the panel names them.
-  const shutOut = draft.defaults ? others.filter((c) => screen.agentOf(c).canReceive && !isOpen(draft, code, c)) : [];
-  const shutIn = draft.defaults && agent.canReceive ? others.filter((c) => !isOpen(draft, c, code)) : [];
+  const shutOut = draft.defaults && !agent.blocked ? others.filter((c) => screen.agentOf(c).canReceive && !isOpen(draft, code, c)) : [];
+  const shutIn = draft.defaults && agent.canReceive ? others.filter((c) => stopped(c) || !isOpen(draft, c, code)) : [];
   const none = agent.canReceive ? 'Ningún agente.' : `Ningún agente. ${agent.name} recibe reportes, no preguntas.`;
   return (
     <>
@@ -96,21 +130,22 @@ export function AgentPanel({ screen, code, title }: { screen: OrgScreen; code: s
         </div>
       </div>
       {agent.blocked && <p className={css.risk}>Tiene un bloqueo general y no puede preguntar. Sus líneas quedan guardadas.</p>}
-      {asks.length + gets.length + freeOut.length + freeIn.length === 0 ? (
+      {!draft.defaults && asks.length + gets.length === 0 ? (
         <>
-          <h3>{draft.defaults ? 'No se comunica' : 'Sin líneas todavía'}</h3>
+          <h3>Sin líneas todavía</h3>
           <p className={css.note}>{agent.name} no puede preguntar y nadie puede preguntarle.</p>
         </>
       ) : (
         <>
           <h3>Le puede preguntar a</h3>
-          {asks.length ? <ul>{asks.map((l) => <LineRow key={l.to} screen={screen} line={l} other={l.to} />)}</ul> : freeOut.length === 0 && <p className={css.note}>Ningún agente.</p>}
+          {stopped(code) && <p className={css.note}>Ningún agente, por su bloqueo general.</p>}
+          {asks.length ? <ul>{asks.map((l) => <LineRow key={l.to} screen={screen} line={l} other={l.to} />)}</ul> : freeOut.length === 0 && !stopped(code) && <p className={css.note}>Ningún agente.</p>}
           <Defaults screen={screen} codes={freeOut} pick={(to) => ({ kind: 'line', a: code, b: to })} />
-          {shutOut.length > 0 && <p className={css.note}>No le puede preguntar a {listed(shutOut.map(nameOf))}.</p>}
+          <Shut screen={screen} codes={shutOut} pair={(to) => ({ from: code, to })} />
           <h3>Le pueden preguntar</h3>
           {gets.length ? <ul>{gets.map((l) => <LineRow key={l.from} screen={screen} line={l} other={l.from} />)}</ul> : freeIn.length === 0 && <p className={css.note}>{none}</p>}
           <Defaults screen={screen} codes={freeIn} pick={(from) => ({ kind: 'line', a: from, b: code })} />
-          {shutIn.length > 0 && <p className={css.note}>No le {shutIn.length === 1 ? 'puede' : 'pueden'} preguntar: {listed(shutIn.map(nameOf))}.</p>}
+          <Shut screen={screen} codes={shutIn} pair={(from) => ({ from, to: code })} />
         </>
       )}
       {data.canEdit && data.agents.length > 2 && <UnstyledButton className={base.textButton} onClick={() => screen.addLine(code)}>Agregar línea</UnstyledButton>}
@@ -199,8 +234,10 @@ export function LinePanel({ screen, a, b }: { screen: OrgScreen; a: string; b: s
   // The boxes show the first direction, so a problem of the other one needs its own words.
   const other = lines[1] && !free(lines[1]) ? problemOf(lines[1], data.topics, now) : {};
   const inside = line?.allTopics ? data.topics.filter((t) => t.explicit && has(line, t.id)).map((t) => t.label.toLowerCase()) : [];
-  const apart = line?.allTopics ? data.topics.filter((t) => t.explicit && !has(line, t.id)).map((t) => t.label.toLowerCase()) : [];
+  const apart = line?.allTopics && !(data.defaults && line.endsAt === null) ? data.topics.filter((t) => t.explicit && !has(line, t.id)).map((t) => t.label.toLowerCase()) : [];
   const different = lines.length === 2 && ruleWords(lines[0], data.topics) !== ruleWords(lines[1], data.topics);
+  // Each direction with a limit or a block of its own has one step back to the default.
+  const own = data.defaults ? [[a, b], [b, a]].filter(([from, to]) => !isDefault(draft, from, to) && screen.agentOf(to).canReceive) : [];
   const day = line && line.endsAt !== null && !Number.isNaN(Date.parse(line.endsAt)) ? dayOf(line) : '';
 
   return (
@@ -215,6 +252,11 @@ export function LinePanel({ screen, a, b }: { screen: OrgScreen; a: string; b: s
         {option('both', 'Los dos pueden preguntarse', closed.length > 0)}
         {option('none', data.defaults ? 'No se comunican' : 'Sin línea. No se comunican')}
       </fieldset>
+      {own.map(([from, to]) => (
+        <UnstyledButton key={from} className={base.textButton} onClick={() => edit((d) => withDefault(d, from, to), `Vuelve a ${DEFAULT_WORDS}: ${canAsk(nameOf(from), nameOf(to))}`)} data-testid={`org-reset-${from}-${to}`}>
+          {`Volver a ${DEFAULT_WORDS}: ${canAsk(nameOf(from), nameOf(to))}`}
+        </UnstyledButton>
+      ))}
       {lines.map((l) => <BlockNote key={l.from} screen={screen} from={l.from} to={l.to} />)}
       {line && (
         <>

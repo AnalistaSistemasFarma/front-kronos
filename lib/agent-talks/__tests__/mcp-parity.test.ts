@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { mayAnswerNow, QUESTION_TOPIC, questionSettings, type PermissionRow } from '../../../mcp/src/proyectos/agentQuestionPolicy';
+import { describe, expect, it, vi } from 'vitest';
+import { companyCode as mcpCode, instanceCompanies as mcpCompanies, mayAnswerNow, mayUseAgents, QUESTION_TOPIC, questionSettings, type PermissionRow } from '../../../mcp/src/proyectos/agentQuestionPolicy';
+import { instanceCompanies } from '../../agent-access/companies';
+import { companyCode } from '../../agent-access/rules';
 import { generalFor, routeOf, type Permission, type TopicGrant } from '../rules';
 import { talkSettings } from '../settings';
+
+vi.mock('server-only', () => ({}));
 
 /** The MCP repeats the rule of the topic of projects, because it cannot import the app code. Both sides must decide the same. */
 const NOW = new Date('2030-01-10T12:00:00Z');
@@ -21,6 +25,21 @@ describe('the rule of the MCP for a question about projects', () => {
       if (mayAnswerNow(rows, asked, company, open) !== app) different.push({ general, pair, company, open, asked, route });
     }
     expect(different).toEqual([]);
+  });
+  it('gives the same code to each company', () => {
+    const names = ['LABORATORIOS RYAN S.A.', 'ONELATAMPHARMA', 'One Latam Onco', 'Farmalógica S.A.', 'GSS', 'KELAB', 'Group X', 'ACME NORTH', '', 'RYANAIR'];
+    for (const value of [undefined, '', 'GSS,OLP', 'ACME_NORTH, RYAN', 'bad, code', 'RYAN,RYAN']) {
+      expect(mcpCompanies(value)).toEqual(instanceCompanies(value));
+      for (const name of names) expect(mcpCode(name, mcpCompanies(value))).toBe(companyCode(name, instanceCompanies(value)));
+    }
+  });
+  it('needs the chat, both agents and the company', () => {
+    const rows = [{ id_agent: null, company: 'KELAB' }, { id_agent: 1, company: null }, { id_agent: 2, company: null }];
+    expect(mayUseAgents(rows, [1, 2], null, ['KELAB'])).toBe(true);
+    expect(mayUseAgents(rows, [1, 2], 'KELAB', ['KELAB'])).toBe(true);
+    expect(mayUseAgents(rows, [1, 2], 'RYAN', ['KELAB', 'RYAN'])).toBe(false);
+    expect(mayUseAgents(rows, [1, 3], null, ['KELAB'])).toBe(false);
+    expect(mayUseAgents(rows.slice(1), [1, 2], null, ['KELAB'])).toBe(false);
   });
   it('reads the same settings', () => {
     const base = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss, none', AGENT_TALKS_PEOPLE: 'u1, u2' };

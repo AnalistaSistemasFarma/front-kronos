@@ -4,6 +4,7 @@
  * MIRROR of lib/agent-talks (settings.ts, and routeOf in rules.ts) for the topic `projects`. The MCP
  * cannot import the app code, so lib/agent-talks/__tests__/mcp-parity.test.ts checks that both sides
  * give the same decision.
+ * companyCode and instanceCompanies mirror lib/agent-access, and mayUseAgents mirrors mayUse in service.ts.
  */
 export const QUESTION_TOPIC = 'projects';
 
@@ -24,6 +25,32 @@ export function questionSettings(env: Record<string, string | undefined> = proce
     people: list(env.AGENT_TALKS_PEOPLE),
     openByDefault: env.AGENT_TALKS_DEFAULT?.trim() === 'open',
   };
+}
+
+const COMPANIES = ['GSS', 'OLP', 'FARMALOGICA', 'RYAN', 'ABAMIA', 'KELAB', 'MEDITRACK'];
+const COMPANY_CODE = /^[A-Z][A-Z0-9_]{1,19}$/;
+
+export function instanceCompanies(value = process.env.AGENT_COMPANIES): string[] {
+  const codes = [...new Set(list(value).filter((c) => COMPANY_CODE.test(c)))];
+  return codes.length ? codes : COMPANIES;
+}
+
+export function companyCode(name: string, companies: string[]): string | null {
+  const plain = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+  if (companies.includes('OLP') && /ONE ?LATAM/.test(plain)) return 'OLP';
+  return companies.find((c) => new RegExp(`\\b${c.replace(/_/g, '[ _-]')}\\b`).test(plain)) ?? null;
+}
+
+/** id_agent null: a company where the person has the chat. Otherwise: an agent that she can use. */
+export interface AccessRow {
+  id_agent: number | null;
+  company: string | null;
+}
+
+export function mayUseAgents(rows: AccessRow[], ids: number[], company: string | null, companies = instanceCompanies()): boolean {
+  const own = rows.filter((r) => r.id_agent === null);
+  if (own.length === 0 || !ids.every((id) => rows.some((r) => r.id_agent !== null && Number(r.id_agent) === Number(id)))) return false;
+  return company === null || own.some((r) => companyCode(r.company ?? '', companies) === company);
 }
 
 export interface PermissionRow {

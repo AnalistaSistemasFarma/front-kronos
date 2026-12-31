@@ -130,6 +130,9 @@
 .chooser { display: flex; align-items: center; gap: 10px; }
 .chooser select { flex: 1; min-width: 0; }
 .lineRow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 0; border-bottom: 1px solid var(--talk-border); }
+.shut { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--talk-border); }
+.shut .lineRow { flex: 1; min-width: 0; border-bottom: 0; }
+.shut > button:last-child { flex: none; }
 .defaults summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; font-weight: 600; cursor: pointer; }
 .defaults[open] summary svg { transform: rotate(180deg); }
 .defaults summary:focus-visible { outline: 2px solid var(--phone-accent); outline-offset: 2px; }

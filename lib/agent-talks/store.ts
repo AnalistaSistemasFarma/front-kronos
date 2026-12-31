@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  ANY_TOPIC, canAlways, cardHash, defaultPermission, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
+  ANY_TOPIC, canAlways, cardHash, defaultPermission, isUnlimited, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
 import { isSamePermission } from './rules';
@@ -152,8 +152,13 @@ export interface TalkResult {
 
 const RESULT = `r.id_request AS id, CASE WHEN ${OVERDUE} THEN 'expired' ELSE r.status END AS status,
   CASE WHEN ${OVERDUE} THEN CASE r.status WHEN 'waiting' THEN 'card-expired' ELSE 'timeout' END ELSE r.result END AS result, CASE WHEN r.text_until > SYSUTCDATETIME() THEN r.answer END AS answer`;
+/** The column of the result holds 20 characters. */
+const LONG_CODE = 'no-company-connection';
+const SHORT_CODE = 'no-company-conn';
+const storedCode = (code: string) => (code === LONG_CODE ? SHORT_CODE : code);
+const readCode = (code: string | null) => (code === SHORT_CODE ? LONG_CODE : code);
 const toResult = (x: { id: number | string; status: string; result: string | null; answer: string | null }): TalkResult =>
-  ({ id: Number(x.id), status: x.status, result: x.result, answer: x.status === 'answered' ? x.answer : null });
+  ({ id: Number(x.id), status: x.status, result: readCode(x.result), answer: x.status === 'answered' ? x.answer : null });
 
 export interface AgentRef {
   id: number;
@@ -248,8 +253,8 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
           (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message AND NOT ${REFUSED_TRY}) AS message
         FROM dbo.agent_talk_request
         WHERE id_from = @from AND created_at >= ${TODAY} AND NOT ${REFUSED_TRY};`);
-    // A line for all the topics exists to consult several agents for one message.
-    const perMessage = pair?.allTopics && routeOf(general, pair, ANY_TOPIC, null, now) === 'direct' ? settings.generalPerMessage : MAX_PER_MESSAGE;
+    // All the topics, by a line or by default, exist to consult several agents for one message.
+    const perMessage = (pair === null || pair.allTopics) && routeOf(general, pair, ANY_TOPIC, null, now, settings.openByDefault) === 'direct' ? settings.generalPerMessage : MAX_PER_MESSAGE;
     if (used.recordset[0].message >= perMessage) throw new TalkError(`Un mensaje permite ${perMessage} preguntas a otros agentes.`, 429);
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
@@ -295,7 +300,7 @@ export interface Delivery {
   topic: string;
   company: string | null;
   question: string;
-  /** How it passed. 'pair': a topic that only the permission of this pair opens. */
+  /** How it passed. 'pair': a topic that a stored permission of this pair names. */
   route: string;
   at: string;
   expiresAt: string;
@@ -329,7 +334,8 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
       return null;
     }
     const n = names.recordset[0];
-    const byPair = isExplicit(x.topic);
+    // Only a stored grant counts as opened by the pair. The default is not a decision of a person.
+    const byPair = isExplicit(x.topic) && routeOf(general, pair, x.topic, x.company, now) === 'direct';
     // The permission of the pair can end before the time to answer.
     const end = byPair && pair?.endsAt && new Date(pair.endsAt) < new Date(x.expires_at) ? pair.endsAt : x.expires_at;
     return {
@@ -374,7 +380,7 @@ export async function finishQuestion(idTo: number, id: number, token: string, gi
     const outcome: Outcome = lost ? { refused: lost } : given;
     const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
-      .input('result', sql.VarChar(20), 'refused' in outcome ? outcome.refused : status === 'failed' ? 'error' : null)
+      .input('result', sql.VarChar(20), 'refused' in outcome ? storedCode(outcome.refused) : status === 'failed' ? 'error' : null)
       .input('answer', sql.NVarChar(sql.MAX), 'answer' in outcome ? outcome.answer : null).query<{ found: number }>(`
         UPDATE r SET status = @status, result = @result, answer = @answer, question = CASE WHEN @result = 'personal-data' THEN NULL ELSE question END, finished_at = SYSUTCDATETIME(), lease_until = NULL
         FROM dbo.agent_talk_request r
@@ -568,10 +574,11 @@ export async function permissionsFrom(idFrom: number): Promise<Array<Permission 
 
 export interface TalkAgent { code: string; name: string }
 
-/** One permission for each agent that is open without a stored row, so the list of topics of an agent says the same as the server decides. */
+/** `byDefault`: this pair has what is open by default, without a stored row or with one for every topic. So the list of topics of an agent says the same as the server decides. */
 export function withDefaults(permissions: Array<Permission & { to: string | null }>, agents: Array<{ id: number; code: string }>): Array<Permission & { to: string | null; byDefault?: true }> {
   const open = agents.filter((a) => !permissions.some((p) => p.idTo === a.id));
-  return [...permissions, ...open.map((a) => ({ ...defaultPermission(a.id), to: a.code, byDefault: true as const }))];
+  const same = permissions.map((p) => (isUnlimited(p) && p.idTo !== null ? { ...p, topics: defaultPermission(p.idTo).topics, byDefault: true as const } : p));
+  return [...same, ...open.map((a) => ({ ...defaultPermission(a.id), to: a.code, byDefault: true as const }))];
 }
 
 /**
@@ -615,7 +622,7 @@ export async function listQuestions(before: number | null, take = 50) {
         ${iso('r.created_at')} AS at, DATEDIFF(SECOND, COALESCE(r.acked_at, r.created_at), r.finished_at) AS seconds, c.status AS decision, c.decided_by AS decidedBy, ${iso('c.decided_at')} AS decidedAt
       FROM dbo.agent_talk_request r JOIN dbo.agent f ON f.id_agent = r.id_from JOIN dbo.agent t ON t.id_agent = r.id_to LEFT JOIN dbo.agent_talk_card c ON c.id_card = r.id_card
       WHERE @before IS NULL OR r.id_request < @before ORDER BY r.id_request DESC;`);
-    return r.recordset.map((x) => ({ ...x, id: Number(x.id) }));
+    return r.recordset.map((x) => ({ ...x, id: Number(x.id), result: readCode(x.result) }));
   });
 }
 

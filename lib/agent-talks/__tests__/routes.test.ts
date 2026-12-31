@@ -178,6 +178,7 @@ describe('claim, ack and answer', () => {
     ['personal data after the size limit', { answer: `${'x '.repeat(7000)} salario` }, { refused: 'personal-data' }],
     ['an unknown code', { refused: 'made-up' }, { failed: true }],
     ['a missing connection', { refused: 'no-connection' }, { refused: 'no-connection' }],
+    ['a missing company', { refused: 'no-company-connection' }, { refused: 'no-company-connection' }],
     ['a refusal', { refused: 'person' }, { refused: 'person' }],
     ['an answer', { answer: 'Three orders.' }, { answer: 'Three orders.' }],
   ])('records %s', async (_name, body, outcome) => {

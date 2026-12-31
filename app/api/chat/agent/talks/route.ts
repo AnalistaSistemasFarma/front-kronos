@@ -12,7 +12,7 @@ const OPEN = ['pending', 'claimed', 'working'];
  * Questions of one agent to another one. The person comes from the message that the agent serves, never from the request.
  *
  * GET                  → { defaultAccess, topics[], permissions[], agents[], reportTo[] }   what this agent may ask, whom, and who gets its reports.
- *                        A permission with `byDefault` has no stored row: it is open because `defaultAccess` is 'open'
+ *                        A permission with `byDefault` has no stored row, or one that says the same: it is open because `defaultAccess` is 'open'
  * GET ?id=7&wait=25    → { id, status, result, answer }     only the agent that asked; waits while the question is open
  * POST { to, topic, company?, question, idConversation, idMessage, idempotencyKey } → { id, status, result, answer }
  */

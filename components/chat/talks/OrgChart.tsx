@@ -197,7 +197,8 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
   };
   const lineDone = ({ from, to }: NewLine) => {
     setQuestion(null);
-    if (!isDefault(draft, from, to)) edit((d) => withLine(d, from, to, data.topics, data), `Nueva línea: ${canAsk(nameOf(from), nameOf(to))}`);
+    const next = withLine(draft, from, to, data.topics, data);
+    if (!isDefault(draft, from, to)) edit(() => next, `${isDefault(next, from, to) ? `Vuelve a ${DEFAULT_WORDS}` : 'Nueva línea'}: ${canAsk(nameOf(from), nameOf(to))}`);
     choose({ kind: 'line', a: from, b: to });
   };
   const review = () => {

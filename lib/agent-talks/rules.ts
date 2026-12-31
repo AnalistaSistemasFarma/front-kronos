@@ -56,6 +56,9 @@ export type Route = 'direct' | 'topic-missing' | 'company-missing' | 'blocked' |
 
 const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
 
+/** Every topic without an end: when the communication is open by default it never allows less than the default. */
+export const isUnlimited = (p: Permission | null): p is Permission => p !== null && !p.blocked && p.allTopics && p.endsAt === null;
+
 function allows(p: Permission, topic: string, company: string | null): boolean {
   if (isExplicit(topic)) return p.idTo !== null && p.endsAt !== null && p.topics.some((g) => g.topic === topic);
   if (p.allTopics) return true;
@@ -64,13 +67,13 @@ function allows(p: Permission, topic: string, company: string | null): boolean {
 
 /**
  * A block wins over everything. `openByDefault`: a pair that no administrator limited may ask about every topic and company, also the explicit
- * ones. Any stored row of the pair replaces the default, so a permission that ended stays closed. Without the default, only the permission of
- * an administrator opens a question. With a live permission the refusal says what is missing, the topic or the company of that topic.
+ * ones. A stored row of the pair replaces the default, except a row for every topic without an end, which gives the same: a permission that
+ * ended stays closed. Without the default, only the permission of an administrator opens a question. With a live permission the refusal says what is missing, the topic or the company of that topic.
  * `topic`: the topic does not exist or is never for all at once.
  */
 export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date, openByDefault = false): Route {
   if (pair?.blocked || general?.blocked) return 'blocked';
-  if (openByDefault && pair === null) return topic === ANY_TOPIC || TOPICS.some((t) => t.id === topic) ? 'direct' : 'topic';
+  if (openByDefault && (pair === null || isUnlimited(pair))) return topic === ANY_TOPIC || TOPICS.some((t) => t.id === topic) ? 'direct' : 'topic';
   if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';

@@ -2,8 +2,9 @@ import 'server-only';
 import { sql } from '../mssqlPool';
 import { isLine, orgVersion, validateOrg, type OrgPermission } from './org-rules';
 import { historyWords, type OrgAgent, type OrgData, type OrgHistory } from './org-view';
-import { TOPICS } from './rules';
+import { isUnlimited, TOPICS } from './rules';
 import type { TalkSettings } from './settings';
+import { DEFAULT_PER_DAY } from './view';
 import { CHART_LOCK, inTransaction, IN_WORK, iso, lockAsker, lockTalks, PRESENT_SECONDS, run, TalkError, toPermission, writePermission, type PermissionRow, type Request } from './store';
 
 /** The organization chart: who reports to whom (dbo.agent_hierarchy) and the lines, which are the permissions of the pairs. */
@@ -64,14 +65,14 @@ const parsed = (json: string | null): unknown => {
 };
 
 /** The last changes with the names of the people. An address never leaves the server. */
-async function readHistory(request: Request): Promise<OrgHistory[]> {
+async function readHistory(request: Request, openByDefault: boolean): Promise<OrgHistory[]> {
   const r = await request().query<{ from: string; to: string | null; before_json: string | null; after_json: string; by: string | null; installed: number; at: string }>(`
     SELECT TOP (${HISTORY}) f.display_name AS [from], t.display_name AS [to], l.before_json, l.after_json, ${iso('l.changed_at')} AS at,
       (SELECT TOP (1) u.name FROM dbo.[user] u WHERE LOWER(u.email) = LOWER(l.changed_by)) AS [by],
       CASE WHEN l.changed_by IN (N'agent-org-chart', N'agent-org-chart-rollback') THEN 1 ELSE 0 END AS installed
     FROM dbo.agent_talk_log l JOIN dbo.agent f ON f.id_agent = l.id_from LEFT JOIN dbo.agent t ON t.id_agent = l.id_to ORDER BY l.id_log DESC;`);
   return r.recordset.flatMap((x) => {
-    const text = historyWords({ from: x.from, to: x.to, before: parsed(x.before_json), after: parsed(x.after_json) }, [...TOPICS]);
+    const text = historyWords({ from: x.from, to: x.to, before: parsed(x.before_json), after: parsed(x.after_json) }, [...TOPICS], openByDefault);
     return text ? [{ at: x.at, by: x.by?.trim() || (x.installed === 1 ? 'Instalación' : 'Persona no disponible'), text }] : [];
   });
 }
@@ -86,12 +87,12 @@ export async function readOrg(settings: TalkSettings): Promise<Omit<OrgData, 'ca
       ...companiesOf(state.companies.filter((c) => c.agent === a.code)),
     }));
     const shown = new Set(agents.map((a) => a.code));
-    // Any stored row of a pair replaces the default, also a permission that ended.
-    const stored = new Set(state.permissions.map((p) => JSON.stringify([p.from, p.to])));
+    // A stored row of a pair replaces the default, also a permission that ended. A row that says the same as the default does not.
+    const stored = new Set(state.permissions.filter((p) => !isUnlimited(p) || p.maxPerDay !== DEFAULT_PER_DAY).map((p) => JSON.stringify([p.from, p.to])));
     const defaults = settings.openByDefault && Object.fromEntries(agents.map(({ code }) => [code, agents.filter((a) => a.canReceive && a.code !== code && !stored.has(JSON.stringify([code, a.code]))).map((a) => a.code).sort()]));
     return {
-      agents, ...(defaults && { defaults }), bosses: state.bosses, version: state.version, history: await readHistory(request),
-      lines: state.lines.map(({ from, to, allTopics, topics, maxPerDay, endsAt }) => ({ from, to: to as string, allTopics, topics, maxPerDay, endsAt })),
+      agents, ...(defaults && { defaults }), bosses: state.bosses, version: state.version, history: await readHistory(request, settings.openByDefault),
+      lines: state.lines.filter((l) => !defaults || !defaults[l.from]?.includes(l.to as string)).map(({ from, to, allTopics, topics, maxPerDay, endsAt }) => ({ from, to: to as string, allTopics, topics, maxPerDay, endsAt })),
       blocked: state.permissions.flatMap(({ from, to, blocked }) => (blocked && to !== null && shown.has(from) && shown.has(to) ? [{ from, to }] : [])),
       topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })),
     };

@@ -315,6 +315,39 @@ test.describe('Agent org chart', () => {
     expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: false }, { from: 'other', to: 'demo', open: false }] });
   });
 
+  test('phone: a closed pair opens again from the panel of the agent and returns to the default', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const saved = await simulate(page, true, false, [], { lines: [LINE], blocked: [{ from: 'demo', to: 'other' }], defaults: { lead: ['other'], other: ['demo'] } });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByTestId('org-row-demo').click();
+    await expect(page.getByText('Cerrado: 1 agente')).toBeVisible();
+    await expect(page.getByTestId('org-shut-demo-other')).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a abrir: Agente demo le puede preguntar a Otro agente' }).click();
+    await expect(page.getByText('Cerrado: 1 agente')).toHaveCount(0);
+    await expect(page.getByText('Abierto por defecto: 1 agente')).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Revisar y guardar' }).click();
+    await expect(page.getByText('Se quita un bloqueo. Vuelve a Abierto por defecto: Agente demo le puede preguntar a Otro agente')).toBeVisible();
+    await page.getByTestId('org-unblock').check();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null, unblock: true }] });
+  });
+
+  test('phone: an agent with a general block does not say open by default for its own questions', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const agents = AGENTS.map((a) => (a.code === 'demo' ? { ...a, blocked: true } : a));
+    await simulate(page, true, false, [], { agents, lines: [], blocked: [], defaults: { lead: ['demo', 'other'], other: ['demo'] } });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByTestId('org-row-demo').click();
+    await expect(page.getByText('Le pueden preguntar', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/Abierto por defecto: \d/)).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Volver a abrir/ })).toHaveCount(0);
+  });
+
   test('a person who cannot configure only reads', async ({ page, context, baseURL }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await signIn(context, baseURL!);

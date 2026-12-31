@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  changesOf, companyWords, directionOf, historyWords, isBroken, isPairChanged, isUnder, lineKey, lineOf, linesOf, liveDirection, partnersOf, problemOf, roleWords, searchText, shortCompany, summaryOf, talkWords, withAllTopics, withBoss, withDirection, withRules, withTopic,
+  changesOf, companyWords, directionOf, historyWords, isBroken, isPairChanged, isUnder, lineKey, lineOf, linesOf, liveDirection, partnersOf, problemOf, roleWords, searchText, shortCompany, summaryOf, talkWords, withAllTopics, withBoss, withDefault, withDirection, withLine, withRules, withTopic,
   type OrgAgent, type OrgData, type OrgDraft, type OrgLine,
 } from '../org-view';
 
@@ -200,7 +200,7 @@ describe('what two agents can talk about', () => {
 
 describe('open by default', () => {
   const agent = (code: string): OrgAgent => ({ code, name: code, avatarUrl: null, connected: true, canReceive: true, blocked: false, operator: null, area: null, companies: [], allCompanies: false }) as unknown as OrgAgent;
-  const open = { bosses: { a: 'top' }, lines: [line('top', 'a')], blocked: [], version: 'v1', topics, agents: ['top', 'a', 'b'].map(agent), defaults: { top: ['b'], a: ['top', 'b'], b: ['a', 'top'] } } as unknown as OrgData;
+  const open = { bosses: { a: 'top' }, lines: [line('top', 'a')], blocked: [], version: 'v1', topics, agents: ['top', 'a', 'b'].map(agent), defaults: { top: ['b'], a: ['b', 'top'], b: ['a', 'top'] } } as unknown as OrgData;
   const words = (draft: OrgDraft) => changesOf(open, draft, name, topics);
   it('counts as open without a line of its own', () => {
     expect(liveDirection(open.agents, open, 'a', 'b')).toBe('both');
@@ -219,6 +219,48 @@ describe('open by default', () => {
     expect(isPairChanged(open, limited, 'a', 'b')).toBe(true);
     expect(words(limited).words[0]).toBe('A le puede preguntar a B. Ahora: Ventas, sin vencimiento');
     expect(words(withRules(limited, 'a', 'b', () => ({ allTopics: true, topics: [] }), open)).words).toEqual([]);
+  });
+  describe('goes back to the default', () => {
+    const shut = { ...open, blocked: [{ from: 'a', to: 'b' }], defaults: { ...open.defaults, a: ['top'] } } as OrgData;
+    const limit = line('a', 'b', { allTopics: false, topics: [{ topic: 'sales', companies: null }] });
+    const limited = { ...shut, blocked: [], lines: [...open.lines, limit] } as OrgData;
+    const back = { from: 'a', to: 'b', open: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null };
+    it('a blocked pair, with its own confirmation', () => {
+      const next = withLine(shut, 'a', 'b', topics, shut);
+      expect(next.lines).toEqual(shut.lines);
+      expect(next.defaults).toEqual(open.defaults);
+      const { words: said, unblocks, save } = changesOf(shut, next, name, topics);
+      expect(said).toEqual(['Se quita un bloqueo. Vuelve a Abierto por defecto: A le puede preguntar a B']);
+      expect(unblocks).toEqual([{ from: 'a', to: 'b' }]);
+      expect(save.lines).toEqual([back]);
+    });
+    it('a limited pair, in one step', () => {
+      const next = withDefault(limited, 'a', 'b');
+      expect(next.lines).toEqual(open.lines);
+      const { words: said, unblocks, save } = changesOf(limited, next, name, topics);
+      expect(said).toEqual(['Vuelve a Abierto por defecto: A le puede preguntar a B']);
+      expect([unblocks, save.lines]).toEqual([[], [back]]);
+    });
+    it('a limited pair, when its rules say the same as the default', () => {
+      expect(withRules(limited, 'a', 'b', () => ({ allTopics: true, topics: [] }), limited).defaults).toEqual(open.defaults);
+    });
+    it('a limited pair that closes and opens again keeps its limit', () => {
+      const closed = withDirection(limited, 'a', 'b', 'ba', topics, limited);
+      expect(changesOf(limited, closed, name, topics).words).toEqual(['Se bloquea: A le puede preguntar a B']);
+      expect(changesOf(limited, withDirection(closed, 'a', 'b', 'both', topics, limited), name, topics).words).toEqual([]);
+    });
+    it('a permission of every topic with another daily limit leaves out no topic', () => {
+      const wide = { ...limited, lines: [...open.lines, line('a', 'b', { maxPerDay: 5 })] } as OrgData;
+      expect(summaryOf(wide, 'a', 'b', name, topics).open[0]).toMatchObject({ included: ['Ventas', 'Inventario', 'Notas'], apart: [], perDay: 5 });
+      expect(summaryOf({ ...wide, defaults: undefined }, 'a', 'b', name, topics).open[0]).toMatchObject({ included: ['Ventas', 'Inventario'], apart: ['Notas'] });
+    });
+    it('the history says it, and only in this mode', () => {
+      const say = (after: unknown, byDefault: boolean) => historyWords({ from: 'A', to: 'B', before: { blocked: true }, after }, topics, byDefault);
+      expect(say(line('a', 'b'), true)).toBe('Vuelve a Abierto por defecto: A le puede preguntar a B');
+      expect(say(line('a', 'b'), false)).toBe('A le puede preguntar a B. Todos los temas, sin vencimiento');
+      expect(say(line('a', 'b', { maxPerDay: 5 }), true)).toBe('A le puede preguntar a B. Todos los temas, sin vencimiento');
+      expect(say({ ...line('a', 'b'), blocked: true }, true)).toBe('Se bloqueó: A le puede preguntar a B');
+    });
   });
   it('says it in the summary with every topic, and says that a stored permission ended', () => {
     const both = summaryOf(open, 'a', 'b', name, topics);

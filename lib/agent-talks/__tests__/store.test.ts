@@ -25,7 +25,7 @@ vi.mock('../../mssqlPool', () => {
 import { cardHash, questionHash } from '../rules';
 import { createReport, markReportsTold, readReportExcerpts, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, EXCERPT_LENGTH, excerptOf, finishQuestion, lateResults, maintainTalks, MAX_REFUSED_PER_DAY, MAX_REFUSED_PER_MESSAGE, listPermissions, permissionsFrom, withDefaults, recordPresence, readExcerpts, readTexts, savePermission } from '../store';
+import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, EXCERPT_LENGTH, excerptOf, finishQuestion, lateResults, maintainTalks, MAX_REFUSED_PER_DAY, MAX_REFUSED_PER_MESSAGE, listPermissions, listQuestions, permissionsFrom, readResult, withDefaults, recordPresence, readExcerpts, readTexts, savePermission } from '../store';
 
 const SETTINGS = { protectedAgents: ['boss'], openByDefault: false, people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
@@ -635,11 +635,33 @@ describe('the communication that is open by default', () => {
     await finishQuestion(2, 7, 't', { answer: 'A' }, OPEN);
     expect(finished()).toMatchObject({ status: 'refused', answer: null });
   });
-  it.each([['the day', { agent: 0, pair: 20, message: 0 }], ['the message', { agent: 0, pair: 0, message: 3 }]])('keeps the usual limit of %s', async (_name, used) => {
+  it.each([['the day', { agent: 0, pair: 20, message: 0 }], ['the message', { agent: 0, pair: 0, message: 10 }]])('keeps the usual limit of %s', async (_name, used) => {
     script('LEFT JOIN dbo.agent_talk_permission', nothing);
     script('AS agent, COALESCE', [used]);
-    await expect(createQuestion(input, OPEN)).rejects.toThrow(/límite|permite 3/);
+    await expect(createQuestion(input, OPEN)).rejects.toThrow(/límite|permite 10/);
     expect(inserted()).toBeUndefined();
+  });
+  it('a pair without a row has the same questions per message as every topic', async () => {
+    script('AS agent, COALESCE', [{ agent: 0, pair: 0, message: 9 }]);
+    for (const rows of [nothing, [row({ all_topics: true, topics_json: '[]' })]]) {
+      script('LEFT JOIN dbo.agent_talk_permission', rows);
+      db.log = [];
+      await createQuestion(input, OPEN);
+      expect(inserted()).toMatchObject({ status: 'pending', route: 'direct' });
+    }
+  });
+  it('delivers an explicit topic as granted by a person only with a stored permission that names it', async () => {
+    for (const rows of [nothing, [row({ all_topics: true, topics_json: '[]' })]]) {
+      script('LEFT JOIN dbo.agent_talk_permission', rows);
+      expect(await claimQuestion(2, OPEN)).toMatchObject({ route: 'direct', topic: 'work_notes' });
+    }
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ all_topics: true, topics_json: '[{"topic":"work_notes","companies":null}]', ends_at: '2030-01-11T00:00:00.000Z' })]);
+    expect(await claimQuestion(2, OPEN)).toMatchObject({ route: 'pair', topic: 'work_notes' });
+  });
+  it('a stored permission for every topic gives the agent the same as the default, with its own limit', () => {
+    const plain = { to: 'other', idTo: 2, blocked: false, allTopics: true, topics: [], maxPerDay: 50, endsAt: null };
+    expect(withDefaults([plain], [])).toEqual([{ ...plain, byDefault: true, topics: [{ topic: 'work_notes', companies: null }] }]);
+    expect(withDefaults([{ ...plain, endsAt: '2030-02-01T00:00:00.000Z' }], [])).toMatchObject([{ topics: [] }]);
   });
   it('lists every agent that can answer, and says what the default gives', async () => {
     const agent = (id: number, code: string) => ({ id, code, name: code.toUpperCase(), sender: 'Asker', known: 1, connected: 1, now: NOW });
@@ -652,5 +674,15 @@ describe('the communication that is open by default', () => {
   it('records a missing connection apart from a permission', async () => {
     await finishQuestion(2, 7, 't', { refused: 'no-connection' }, OPEN);
     expect(finished()).toMatchObject({ status: 'refused', result: 'no-connection', answer: null });
+  });
+  it('a missing company fits the column, and reads back with its complete code', async () => {
+    await finishQuestion(2, 7, 't', { refused: 'no-company-connection' }, OPEN);
+    const stored = String(finished()?.result);
+    expect(stored.length).toBeLessThanOrEqual(20);
+    expect(stored).toBe('no-company-conn');
+    script('WHERE r.id_request = @id AND r.id_from = @from;', [{ id: '7', status: 'refused', result: stored, answer: null }]);
+    expect(await readResult(1, 7)).toMatchObject({ result: 'no-company-connection' });
+    script('SELECT TOP (@take)', [{ id: '7', status: 'refused', result: stored }]);
+    expect(await listQuestions(null)).toMatchObject([{ id: 7, result: 'no-company-connection' }]);
   });
 });

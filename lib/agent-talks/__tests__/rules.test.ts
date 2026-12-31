@@ -277,7 +277,13 @@ describe('open by default', () => {
     expect(route(null, permission({ topics: [{ topic: 'stock', companies: null }] }))).toBe('topic-missing');
     expect(route(null, permission({ topics: [{ topic: 'sales', companies: ['GSS'] }] }))).toBe('company-missing');
     expect(route(null, permission({ allTopics: true, endsAt: '2030-01-09T00:00:00.000Z' }))).toBe('blocked');
-    expect(route(null, permission({ allTopics: true }), 'work_notes', null)).toBe('topic-missing');
+  });
+  it('a stored permission for every topic, without an end, never allows less than the default', () => {
+    const all = permission({ allTopics: true, topics: [], endsAt: null });
+    for (const topic of TOPICS) expect(route(null, all, topic.id, topic.byCompany ? 'RYAN' : null)).toBe('direct');
+    expect(routeOf(null, all, 'work_notes', null, NOW)).toBe('topic-missing');
+    expect(route(null, { ...all, endsAt: '2030-02-01T00:00:00.000Z' }, 'work_notes', null)).toBe('topic-missing');
+    expect(route(permission({ idTo: null, blocked: true }), all)).toBe('blocked');
   });
   it('a block wins, of the pair or of the agent', () => {
     expect(route(null, permission({ blocked: true }))).toBe('blocked');
