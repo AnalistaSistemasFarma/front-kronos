@@ -101,6 +101,15 @@ async function touch(page: Page, steps: [number, number][][]) {
   for (const points of steps.slice(1)) await send('touchMove', points);
   await send('touchEnd', []);
 }
+/** The times travel with the events: a busy machine must not turn a double tap into two slow taps. */
+async function doubleTap(page: Page, x: number, y: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const start = Date.now() / 1000;
+  for (const at of [0, 0.12]) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }], timestamp: start + at });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: start + at + 0.04 });
+  }
+}
 const pinchOut = (page: Page) =>
   touch(
     page,
@@ -167,11 +176,9 @@ test.describe('phone 390', () => {
     await control.locator('button').last().click();
     await expect(control).toHaveCSS('opacity', '0', { timeout: 6000 });
 
-    await touch(page, [[[180, 400]]]);
-    await touch(page, [[[180, 400]]]);
+    await doubleTap(page, 180, 400);
     await expect(zoomText(page)).toHaveText('100 %');
-    await touch(page, [[[180, 400]]]);
-    await touch(page, [[[180, 400]]]);
+    await doubleTap(page, 180, 400);
     await expect(zoomText(page)).toHaveText('200 %');
 
     const slider = page.getByRole('slider', { name: 'Zoom' });
