@@ -64,7 +64,7 @@ test('a drawing reaches the CSS of the app, Mantine, inline styles and text, and
   await sample(page);
   const ends = async (selector: string, state: string) =>
     expect.poll(() => cursorOf(page, selector), { message: selector }).toMatch(new RegExp(`^url\\("data:image/svg\\+xml,.*width%3D%2248%22.*"\\).*, ${state}$`));
-  await ends('html', 'default');
+  await ends('html', 'auto');
   await ends('.probe-pointer', 'pointer');
   await ends('.probe-inherit', 'pointer');
   await ends('#probe-inside', 'pointer');
@@ -72,7 +72,7 @@ test('a drawing reaches the CSS of the app, Mantine, inline styles and text, and
   await ends('.probe-off', 'not-allowed');
   await ends('#probe-inline', 'grabbing');
   await ends('#probe-link', 'pointer');
-  await ends('#probe-text', 'text');
+  await ends('#probe-text', 'auto');
   await ends('#probe-input', 'text');
   await ends('#probe-check', 'default');
   await ends('main button.mantine-UnstyledButton-root:not(:disabled)', 'pointer');
@@ -84,6 +84,66 @@ test('a drawing reaches the CSS of the app, Mantine, inline styles and text, and
   expect(await cursorOf(page, '.probe-column')).toBe('col-resize');
   expect(await cursorOf(page, '#probe-inline')).toBe('grabbing');
   expect(await cursorOf(page, 'html')).toBe('auto');
+});
+
+/** Texts of the kinds that the first version got wrong. The boxes are much wider than their text. */
+const TEXTS = `<style>
+  #texts > *, #texts td, #texts th { width: 300px; font-size: 16px; line-height: 20px; text-align: left; } #texts .copy { cursor: copy; } #texts .none { cursor: none; }
+</style><div id='texts' style='position: fixed; inset: 0 auto auto 0; z-index: 9999; background: white'>
+<div id='t-div'>Some text</div><p id='t-p'>Some text</p><h2 id='t-h2'>Some text</h2>
+<table><tbody><tr><th id='t-th'>Some text</th></tr><tr><td id='t-td'>Some text</td></tr></tbody></table>
+<div><span id='t-span'>Some text</span></div><div id='t-off' style='user-select: none'>Some text</div>
+<div class='copy'><p id='t-copy'>Some text</p></div><div class='none'><p id='t-none'>Some text</p></div>
+<div style='cursor: pointer'><p id='t-card'>Some text</p></div>
+<input id='t-input' value='Some text'><input id='t-input-off' value='Some text' disabled><textarea id='t-area-off' disabled>Some text</textarea>
+<div id='t-edit' contenteditable=''><p id='t-edit-p'>Some text</p></div><div id='t-read' contenteditable='false'><p id='t-read-p'>Some text</p></div>
+<div id='t-busy' contenteditable='true'><p id='t-busy-p' style='cursor: wait'>Some text</p></div></div>`;
+
+test('the text cursor shows over letters, like the native one, and nowhere else', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await open(page, { set: 'soft', size: 'normal' });
+  await expect(root(page)).toHaveAttribute('data-cursor', 'soft');
+  await page.evaluate((html) => document.body.insertAdjacentHTML('beforeend', html), TEXTS);
+  await page.evaluate(() => {
+    const changes: string[] = [];
+    for (const id of ['t-read', 't-busy', 't-edit']) new MutationObserver((all) => changes.push(...all.map((m) => `${id} ${m.attributeName}`))).observe(document.getElementById(id)!, { subtree: true, attributes: true });
+    Object.assign(window, { editorChanges: changes });
+  });
+  /** Moves the mouse to a point of the element and reads the cursor that it shows. */
+  const at = async (id: string, x: number, state: string) => {
+    const box = (await page.locator(`#${id}`).boundingBox())!;
+    await page.mouse.move(box.x + x, box.y + 10);
+    await expect.poll(() => cursorOf(page, `#${id}`).then((c) => /[a-z-]+$/.exec(c)?.[0]), { message: `${id} at ${x}` }).toBe(state);
+  };
+  for (const id of ['t-div', 't-p', 't-h2', 't-th', 't-td', 't-read-p']) {
+    await at(id, 20, 'text');
+    await at(id, 280, 'auto');
+  }
+  await at('t-span', 20, 'text');
+  await at('t-off', 20, 'auto');
+  await at('t-copy', 20, 'copy');
+  await at('t-none', 20, 'none');
+  await at('t-card', 20, 'pointer');
+  await at('t-input', 20, 'text');
+  await at('t-input-off', 20, 'default');
+  await at('t-area-off', 20, 'default');
+  await at('t-edit-p', 280, 'text');
+  await at('t-busy-p', 20, 'wait');
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => (window as unknown as { editorChanges: string[] }).editorChanges)).toEqual([]);
+
+  // A selection keeps the text cursor outside the letters.
+  await at('t-div', 20, 'text');
+  await page.mouse.down();
+  await at('t-div', 280, 'text');
+  await page.mouse.up();
+  await at('t-div', 281, 'auto');
+
+  // The page changes under a still mouse.
+  await at('t-div', 20, 'text');
+  await page.locator('#t-div').evaluate((el) => (el.style.paddingLeft = '150px'));
+  await expect.poll(() => cursorOf(page, '#t-div')).toMatch(/auto$/);
+  await expect(page.locator('[data-cursor-text]')).toHaveCount(0);
 });
 
 test('turns while something is busy under the mouse, and gives the cursor back', async ({ page }) => {
