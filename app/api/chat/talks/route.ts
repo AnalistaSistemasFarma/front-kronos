@@ -21,9 +21,9 @@ const noTexts = (error: unknown) => void console.error('[chat] talks excerpts:',
 /**
  * Who can ask whom, and the audit. Administrators only. The changes and the texts have their own shorter lists of people.
  *
- * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts, canEdit, timeoutSeconds }
+ * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts, canEdit, timeoutSeconds, openByDefault }
  * GET ?texts=1 → for a reader of texts, each question and report has also `excerpt`; recorded once. The page asks for it only when it shows the list
- * GET ?org=1 → the organization chart: { agents[], bosses, lines[], topics[], history[], version, canEdit }
+ * GET ?org=1 → the organization chart: { agents[], bosses, lines[], defaults?, topics[], history[], version, canEdit }. `defaults`: the pairs that are open without a row
  * POST { action: "permission", from, to | null, blocked, allTopics, topics[], maxPerDay, endsAt, confirmed }
  * POST { action: "org-save", bosses[], lines[], version, confirmed }   all the changes or none; 409 when another person saved first
  * POST { action: "texts", id } → { question, answer, textUntil }   recorded; a POST because it writes
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       agents: agents.map(({ code, name, avatarUrl, avatarAt }) => ({ code, name, avatarUrl: avatarUrl ?? null, avatarVersion: avatarAt ? new Date(avatarAt).getTime() : null, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })), companies: instanceCompanies(), permissions,
       questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic), excerpt: asked?.get(q.id) })),
-      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic), excerpt: told?.get(r.id) })), canReadTexts: canRead(who), canEdit: canEdit(who), timeoutSeconds: who.settings.timeoutSeconds,
+      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic), excerpt: told?.get(r.id) })), canReadTexts: canRead(who), canEdit: canEdit(who), timeoutSeconds: who.settings.timeoutSeconds, openByDefault: who.settings.openByDefault,
     });
   } catch (error) {
     return talkFailure(error);

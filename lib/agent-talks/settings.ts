@@ -36,6 +36,8 @@ function readersByAgent(value: string | undefined): Record<string, string[]> {
 export interface TalkSettings {
   /** Agent codes that nobody can ask. */
   protectedAgents: string[];
+  /** true: a pair of agents without a stored permission may talk. false: only a stored permission opens a pair. */
+  openByDefault: boolean;
   /** User ids that can start a question between agents. */
   people: string[];
   /** User ids that can read the texts in the audit. */
@@ -79,6 +81,7 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
   const editors = list(env.AGENT_TALKS_EDITORS);
   return {
     protectedAgents: guarded.filter((code) => code !== 'none').map((code) => code.toLowerCase()),
+    openByDefault: env.AGENT_TALKS_DEFAULT?.trim() === 'open',
     people: list(env.AGENT_TALKS_PEOPLE),
     // Two readers at most. A longer list is a mistake, so nobody reads.
     readers: readers.length > MAX_READERS ? [] : readers,

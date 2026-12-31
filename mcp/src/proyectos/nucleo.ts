@@ -74,6 +74,8 @@ export interface ConcesionProyectos {
   idAgenteDesignado?: number;
   /** 'turno' = lectura desde el chat normal (sin concesión). */
   origen?: 'concesion' | 'turno';
+  /** The question of another agent that proves the turn (see ./agentQuestion.ts). */
+  idQuestion?: number;
   /**
    * Main-channel read for privileged askers (2026-12-02, Nicolás Rivera, msg 44696):
    * when the person of the turn is the agent's OWNER or an ADMINISTRATOR, the

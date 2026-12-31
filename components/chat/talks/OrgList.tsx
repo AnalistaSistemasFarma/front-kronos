@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { NO_AREA, areaKey } from '../../../lib/agent-talks/org-layout';
-import { areKin, bossOf, companyWords, directionWords, lineKey, lineOf, liveDirection, ruleWords, talkWords, teamOf, type OrgAgent } from '../../../lib/agent-talks/org-view';
+import { areKin, bossOf, companyWords, DEFAULT_WORDS, directionOf, directionWords, lineKey, lineOf, liveDirection, ruleWords, talkWords, teamOf, type OrgAgent } from '../../../lib/agent-talks/org-view';
 import { Badge, Chip, operatorWords, placeWords } from './OrgCanvas';
 import type { OrgScreen } from './OrgPanels';
 import css from './orgChart.module.css';
@@ -37,7 +37,7 @@ export function OrgDuo({ screen }: { screen: OrgScreen }) {
         <span className={css.track}><Chip screen={screen} a={a} b={b} /></span>
         <span className={css.words}>
           <span className={css.name}>{directionWords(nameOf(a), nameOf(b), direction)}</span>
-          <span className={css.sub}>{line ? (direction === 'none' ? 'Un bloqueo general detiene esta línea' : ruleWords(line, data.topics)) : kin ? 'La línea gris solo muestra el jefe' : data.canEdit && 'Elija aquí para abrir una línea'}</span>
+          <span className={css.sub}>{line ? (direction === 'none' ? 'Un bloqueo general detiene esta línea' : ruleWords(line, data.topics)) : directionOf(draft, a, b) !== 'none' ? (direction === 'none' ? 'Un bloqueo general detiene esta línea' : DEFAULT_WORDS) : kin ? 'La línea gris solo muestra el jefe' : data.canEdit && 'Elija aquí para abrir una línea'}</span>
         </span>
       </UnstyledButton>
     );

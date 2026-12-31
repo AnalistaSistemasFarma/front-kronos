@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   org: vi.fn(), saveOrg: vi.fn(),
   installed: vi.fn(), tell: vi.fn(), notices: vi.fn(), known: vi.fn(), seen: vi.fn(), sent: vi.fn(),
 }));
+const SETTINGS = expect.objectContaining({ openByDefault: false });
 const PERMISSIONS = [{ to: null, allTopics: true }];
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
 vi.mock('../../chat/person-context', () => ({ personOfTurn: m.person }));
@@ -34,6 +35,7 @@ vi.mock('../store', () => ({
   activeAgents: async () => [{ id: 1, code: 'asker', name: 'Asker' }, { id: 2, code: 'other', name: 'Other' }, { id: 3, code: 'boss', name: 'Boss' }],
   createQuestion: m.create, claimQuestion: m.claim, finishQuestion: m.finish, recordPresence: m.presence, acknowledgeQuestion: m.ack, readResult: m.result, lateResults: m.late, markTold: m.told,
   cardsOf: m.cards, decideCard: m.decide, savePermission: m.save, readTexts: m.texts, readExcerpts: m.excerpts, listPermissions: async () => [], permissionsFrom: async () => PERMISSIONS, agentsFor: m.agents,
+  withDefaults: (stored: unknown[], agents: unknown[]) => [...stored, ...agents.map(() => 'default')],
   listQuestions: async () => [{ id: 1, topic: 'sales', status: 'answered' }],
 }));
 
@@ -130,6 +132,15 @@ describe('ask', () => {
     expect(await (await readAsk(request(undefined))).json()).toMatchObject({ permissions: PERMISSIONS, agents: [{ code: 'other', connected: true }], reportTo: [] });
     expect(m.agents.mock.calls[0].slice(0, 2)).toEqual([1, PERMISSIONS]);
   });
+  it('says whether the communication is open by default, and lists what the default opens', async () => {
+    m.agents.mockResolvedValue({ agents: [{ id: 2, code: 'other', name: 'Other', connected: true }], reportTo: [] });
+    const read = async () => (await readAsk(request(undefined))).json();
+    expect(await read()).toMatchObject({ defaultAccess: 'closed', permissions: PERMISSIONS });
+    vi.stubEnv('AGENT_TALKS_DEFAULT', 'open');
+    expect(await read()).toMatchObject({ defaultAccess: 'open', permissions: [...PERMISSIONS, 'default'], agents: [{ code: 'other', name: 'Other', connected: true }] });
+    expect((await read()).agents[0]).not.toHaveProperty('id');
+    vi.stubEnv('AGENT_TALKS_DEFAULT', undefined);
+  });
   it('reads a result only through the agent that asked', async () => {
     m.result.mockResolvedValue(null);
     expect((await readAsk(request(undefined, '?id=7'))).status).toBe(404);
@@ -151,7 +162,7 @@ describe('claim, ack and answer', () => {
     m.claim.mockResolvedValue(found);
     m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 2 }], retiredAgents: [], companies: COMPANIES });
     expect((await (await claim(request({}))).json()).question).toBeNull();
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' });
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' }, SETTINGS);
   });
   it('never gives a question to a protected agent', async () => {
     m.agent.mockResolvedValue({ idAgent: 3, code: 'Boss', scope: 'channel' });
@@ -166,11 +177,13 @@ describe('claim, ack and answer', () => {
     ['an answer with personal data', { answer: 'El salario es 3.000.000' }, { refused: 'personal-data' }],
     ['personal data after the size limit', { answer: `${'x '.repeat(7000)} salario` }, { refused: 'personal-data' }],
     ['an unknown code', { refused: 'made-up' }, { failed: true }],
+    ['a missing connection', { refused: 'no-connection' }, { refused: 'no-connection' }],
+    ['a missing company', { refused: 'no-company-connection' }, { refused: 'no-company-connection' }],
     ['a refusal', { refused: 'person' }, { refused: 'person' }],
     ['an answer', { answer: 'Three orders.' }, { answer: 'Three orders.' }],
   ])('records %s', async (_name, body, outcome) => {
     await answer(request({ id: 7, token: 't', ...body }));
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome);
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome, SETTINGS);
   });
 });
 

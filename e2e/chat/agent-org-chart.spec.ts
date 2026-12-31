@@ -23,7 +23,7 @@ const QUESTION = { ...PAIR, id: 7, topic: 'requests', topicLabel: 'Solicitudes y
 const REPORT = { ...QUESTION, id: 9, at: '2026-12-30T16:00:00.000Z', topicLabel: 'Reporte de prueba', status: 'received', seconds: null, urgent: false, told: 1, toldAt: null, seenAt: null };
 const TEXTS = { question: 'Pregunta completa de la prueba, con todo su texto.', answer: 'Respuesta completa de la prueba.', textUntil: '2027-03-30T15:00:00.000Z' };
 
-async function simulate(page: Page, canEdit = true, canReadTexts = false, reports: unknown[] = []) {
+async function simulate(page: Page, canEdit = true, canReadTexts = false, reports: unknown[] = [], org: Record<string, unknown> = {}) {
   const saved: Array<Record<string, unknown>> = [];
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/talks**', async (r) => {
@@ -34,7 +34,7 @@ async function simulate(page: Page, canEdit = true, canReadTexts = false, report
       return r.fulfill({ json: { ok: true, saved: r.request().postDataJSON() } });
     }
     if (r.request().url().includes('org=1')) {
-      return r.fulfill({ json: { agents: AGENTS, bosses: { demo: 'lead' }, lines: [LINE, ONE_WAY, OTHER_WAY], blocked: [{ from: 'lead', to: 'other' }], topics: TOPICS, history: [], version: 'v1', canEdit } });
+      return r.fulfill({ json: { agents: AGENTS, bosses: { demo: 'lead' }, lines: [LINE, ONE_WAY, OTHER_WAY], blocked: [{ from: 'lead', to: 'other' }], topics: TOPICS, history: [], version: 'v1', canEdit, ...org } });
     }
     const permission = { ...LINE, fromName: 'Agente guía', toName: 'Agente demo', blocked: false, today: 0, lastUse: null, changedBy: 'Admin', changedAt: '2026-12-30T18:00:00.000Z' };
     const excerpt = canReadTexts && r.request().url().includes('texts=1') ? { text: '¿Cuántas solicitudes hay?', answer: 'Hay tres.' } : undefined;
@@ -292,6 +292,60 @@ test.describe('Agent org chart', () => {
     await expect(page.getByText('Usted no está en la lista de personas que pueden leer')).toBeVisible();
     expect(sent).toHaveLength(0);
     expect(asked).toHaveLength(0);
+  });
+
+  test('phone: open by default says it without lines, and closing a pair saves it', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const saved = await simulate(page, true, false, [], { lines: [LINE], blocked: [], defaults: { lead: ['other'], demo: ['other'], other: ['demo'] } });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByTestId('org-row-demo').click();
+    const free = page.getByText('Abierto por defecto: 1 agente');
+    await expect(free).toHaveCount(2);
+    await free.first().click();
+    await page.getByTestId('org-default-other').first().click();
+    await expect(page.getByTestId('org-default-note')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.getByRole('radio', { name: 'No se comunican' }).check();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Revisar y guardar' }).click();
+    await expect(page.getByText('Se bloquea: Agente demo le puede preguntar a Otro agente')).toBeVisible();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: false }, { from: 'other', to: 'demo', open: false }] });
+  });
+
+  test('phone: a closed pair opens again from the panel of the agent and returns to the default', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const saved = await simulate(page, true, false, [], { lines: [LINE], blocked: [{ from: 'demo', to: 'other' }], defaults: { lead: ['other'], other: ['demo'] } });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByTestId('org-row-demo').click();
+    await expect(page.getByText('Cerrado: 1 agente')).toBeVisible();
+    await expect(page.getByTestId('org-shut-demo-other')).toBeVisible();
+    await page.getByRole('button', { name: 'Volver a abrir: Agente demo le puede preguntar a Otro agente' }).click();
+    await expect(page.getByText('Cerrado: 1 agente')).toHaveCount(0);
+    await expect(page.getByText('Abierto por defecto: 1 agente')).toHaveCount(2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Revisar y guardar' }).click();
+    await expect(page.getByText('Se quita un bloqueo. Vuelve a Abierto por defecto: Agente demo le puede preguntar a Otro agente')).toBeVisible();
+    await page.getByTestId('org-unblock').check();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null, unblock: true }] });
+  });
+
+  test('phone: an agent with a general block does not say open by default for its own questions', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const agents = AGENTS.map((a) => (a.code === 'demo' ? { ...a, blocked: true } : a));
+    await simulate(page, true, false, [], { agents, lines: [], blocked: [], defaults: { lead: ['demo', 'other'], other: ['demo'] } });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByTestId('org-row-demo').click();
+    await expect(page.getByText('Le pueden preguntar', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText(/Abierto por defecto: \d/)).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /Volver a abrir/ })).toHaveCount(0);
   });
 
   test('a person who cannot configure only reads', async ({ page, context, baseURL }) => {

@@ -77,3 +77,13 @@ describe('state', () => {
     expect(orgVersion({ bosses: { a: 'x' }, permissions: [one, two] })).not.toBe(version);
   });
 });
+
+describe('open by default', () => {
+  const close = { lines: [{ from: 'a', to: 'b', open: false }] };
+  it('closing a pair without a row stores a block', () => {
+    expect(check(close, { openByDefault: true })).toEqual({ value: { bosses: [], lines: [{ from: 'a', to: 'b', next: { blocked: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null } }] } });
+  });
+  it('writes nothing for that pair when the communication is closed by default', () => {
+    expect(check(close)).toEqual({ value: { bosses: [], lines: [] } });
+  });
+});

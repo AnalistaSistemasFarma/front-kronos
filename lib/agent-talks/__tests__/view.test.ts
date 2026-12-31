@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeRow, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
+  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, defaultChange, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeRow, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
   type Exchange, type TalkCardDto, type TalkPermission, type TalkQuestion, type TalkReport, type TalksData,
 } from '../view';
 
@@ -46,6 +46,18 @@ describe('permissions', () => {
     expect(permissionNotes(permission({ endsAt: '2027-01-02T16:00:00Z' }), NOW)).toEqual([{ text: 'Vence en 3 días.', tone: 'risk' }]);
     expect(permissionNotes(permission({ endsAt: '2026-12-30T15:00:00Z' }), NOW)[0].text).toBe('Vencido');
     expect(permissionNotes(permission({ blocked: true }), NOW)[0].text).toBe('Bloqueado');
+  });
+  it('open by default: unblocking gives back the default, and the row says it', () => {
+    const shut = permission({ blocked: true, topics: [], endsAt: null, maxPerDay: 3 });
+    const back = { from: 'a', to: 'b', blocked: false, allTopics: true, topics: [], maxPerDay: 20, endsAt: null };
+    expect(defaultChange(shut)).toEqual(back);
+    expect(flipped(shut, NOW, topics, true)).toEqual(back);
+    expect(flipped(shut, NOW, topics)).toBeNull();
+    expect(flipped(permission(), NOW, topics, true)).toMatchObject({ blocked: true, allTopics: false });
+    expect(flipped({ ...closed, allTopics: true }, NOW, topics, true)).toMatchObject({ to: null, allTopics: false });
+    expect(permissionNotes(permission(back), NOW, topics, true)).toEqual([{ text: 'Abierto por defecto. Sin usar' }]);
+    expect(permissionNotes(permission(back), NOW, topics)).toEqual([{ text: 'Todos los temas. Sin usar' }]);
+    expect(permissionNotes(permission({ ...back, maxPerDay: 5 }), NOW, topics, true)).toEqual([{ text: 'Todos los temas. Sin usar' }]);
   });
   it('lists the agents without permissions and says why one cannot answer', () => {
     const d = data([closed]);
@@ -130,6 +142,11 @@ describe('questions and reports', () => {
     expect(ids({ pair: { from: 'b', to: 'a' } })).toEqual(['report1']);
     expect(ids({ search: 'ventas' })).toEqual(['question2', 'question1']);
   });
+  it('an agent without a connection has its own filter, also when only the company is missing', () => {
+    const away = (['no-connection', 'no-company-connection', 'topic'] as const).map((result, i) => ({ kind: 'question' as const, ...question(i, '2026-12-30T15:00:00Z', { status: 'refused', result }) }));
+    expect(exchangeGroups(away, { ...all, result: 'no-connection' }, NOW).flatMap((g) => g.items.map((e) => e.id))).toEqual([0, 1]);
+    for (const e of away.slice(0, 2)) expect(exchangeNotes(e)[0]).toEqual({ text: 'Sin conexión.', tone: 'late' });
+  });
   it('hides the part where the other list may still have rows', () => {
     expect(timeline([question(9, '2026-12-30T15:00:00Z')], [report(1, '2026-12-29T15:00:00Z')], { questions: true, reports: false }).map((e) => e.id)).toEqual([9]);
     expect(addPage([{ id: 3 }, { id: 2 }], [{ id: 2 }, { id: 1 }])).toEqual([{ id: 3 }, { id: 2 }, { id: 1 }]);
@@ -146,6 +163,12 @@ describe('questions and reports', () => {
     expect(exchangeReason(late({ status: 'refused', result: 'topic-missing' }), 180)).toBe('A no tiene permiso para preguntar a B sobre ese tema.');
     expect(exchangeReason(late({ status: 'refused', result: 'company-missing' }), 180)).toContain('sobre ese tema en esa empresa.');
     expect(exchangeReason(late({ status: 'refused', result: 'stopped' }), 180)).toBe('B está apagado. La pregunta no se contestó.');
+    const away = late({ status: 'refused', result: 'no-connection' });
+    expect(exchangeReason(away, 180)).toBe('No tiene conexión a ese tema.');
+    expect(exchangeReason(away, 180)).not.toContain('permiso');
+    expect(exchangeReason(late({ status: 'refused', result: 'no-company-connection' }), 180)).toBe('No tiene conexión a ese tema en esa empresa.');
+    // The agent that answers reports its own limit. An asker over its limit never gets a question stored.
+    expect(exchangeReason(late({ status: 'refused', result: 'limit' }), 180)).toBe('B llegó a su límite de hoy.');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
   });
   it('shows a card only in the chat of the agent that must answer', () => {

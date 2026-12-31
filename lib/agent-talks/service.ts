@@ -56,7 +56,7 @@ export async function nextFor(agent: ChatAgentIdentity, key: string, settings: T
   if (!found) return null;
   const allowed = settings.people.includes(found.person.id) && (await mayUse(found.person.email, [agent.idAgent, found.idFrom], found.company));
   if (!allowed) {
-    await finishQuestion(agent.idAgent, found.id, found.token, { refused: 'person' });
+    await finishQuestion(agent.idAgent, found.id, found.token, { refused: 'person' }, settings);
     return null;
   }
   const payload = JSON.stringify(delivery(found));
@@ -78,8 +78,8 @@ export async function lateFor(agent: ChatAgentIdentity, settings: TalkSettings):
   }));
 }
 
-/** Codes that the agent that answers can give. The other ones belong to the server. */
-const REFUSALS = ['person', 'personal-data', 'topic', 'limit', 'stopped'];
+/** Codes that the agent that answers can give. The other ones belong to the server. `no-connection`: it has no tool or access for the topic, so it is not a permission. `no-company-connection`: it has the topic, not that company. */
+const REFUSALS = ['person', 'personal-data', 'topic', 'limit', 'stopped', 'no-connection', 'no-company-connection'];
 
 export function outcomeOf(body: Record<string, unknown> | null): Outcome {
   if (typeof body?.answer === 'string' && body.answer.trim()) {

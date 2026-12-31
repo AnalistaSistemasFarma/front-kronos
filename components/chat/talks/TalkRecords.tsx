@@ -7,7 +7,7 @@ import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import PhoneScreenHeader from '../../ui/phone/PhoneScreenHeader';
 import {
-  KINDS, PAGE, RESULTS, active, addPage, agentsWithout, changeOf, clock, exchangeGroups, exchangeKey, exchangeRow, exchangeTitle, flipped, keyOf, permissionGroups, permissionNotes, timeline, toggleTopic, withoutNote,
+  KINDS, PAGE, RESULTS, active, addPage, agentsWithout, changeOf, clock, defaultChange, exchangeGroups, exchangeKey, exchangeRow, exchangeTitle, flipped, keyOf, permissionGroups, permissionNotes, timeline, toggleTopic, withoutNote,
   type GroupBy, type KindFilter, type PermissionChange, type PermissionForm as Form, type ResultFilter, type TalkPermission, type TalkTopic, type TalksData,
 } from '../../../lib/agent-talks/view';
 import { companyLabel } from '../../../lib/agent-controls/wording';
@@ -111,9 +111,11 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   };
 
   const target = (p: TalkPermission) => (p.to === null ? 'todos' : p.toName);
+  const toDefault = (p: TalkPermission) => void save(defaultChange(p), `Vuelve a Abierto por defecto: ${p.fromName} puede preguntar a ${target(p)}`, changeOf(p), true);
   const flip = (p: TalkPermission) => {
-    const next = flipped(p, now, data?.topics);
+    const next = flipped(p, now, data?.topics, data?.openByDefault);
     if (!next) return setEditing({ edited: p });
+    if (data?.openByDefault && p.blocked && p.to !== null) return toDefault(p);
     void save(next, `${p.fromName} ${next.blocked ? 'ya no puede' : 'ya puede'} preguntar a ${target(p)}`, changeOf(p), true);
   };
   const flipTopic = (p: TalkPermission, topic: TalkTopic) => {
@@ -189,13 +191,13 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
         key: keyOf(permission), title: `${permission.fromName} pregunta a ${target(permission)}`,
         body: (
           <PermissionDetail
-            permission={permission} topics={data.topics} now={now} count={inPair(permission)} canEdit={data.canEdit} busy={saving}
-            onTopic={(t) => flipTopic(permission, t)} onEdit={() => setEditing({ edited: permission })} onToggle={() => flip(permission)}
+            permission={permission} topics={data.topics} now={now} count={inPair(permission)} canEdit={data.canEdit} busy={saving} openByDefault={data.openByDefault === true}
+            onTopic={(t) => flipTopic(permission, t)} onEdit={() => setEditing({ edited: permission })} onToggle={() => flip(permission)} onDefault={() => toDefault(permission)}
             onConversations={() => { clear(); setSearch(''); setPair(permission); setChosen({ permissions: null, exchanges: null }); onTab('exchanges'); }}
           />
         ),
       }
-    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
+    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} openByDefault={data.openByDefault} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
 
   return (
     <div className={css.view} data-testid='talks-view'>
@@ -219,6 +221,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
 
           {tab === 'permissions' ? (
             <>
+              {data.openByDefault && <p className={css.explain} data-testid='talks-default'>Abierto por defecto: sin un permiso en esta lista, un agente puede preguntar sobre todos los temas. Un permiso de esta lista reemplaza esa regla.</p>}
               {groups.map((g) => (
                 <section key={g.key} className={css.group}>
                   <h2>
@@ -237,7 +240,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                               <Face agent={code ? byCode.get(code) : undefined} code={code} name={name} />
                               <span className={css.main}>
                                 <span className={css.name}>{name}</span>
-                                <Notes notes={permissionNotes(p, now, data.topics)} />
+                                <Notes notes={permissionNotes(p, now, data.topics, data.openByDefault)} />
                               </span>
                             </UnstyledButton>
                             {data.canEdit && <Switch on={active(p, now)} label={`${p.fromName} puede preguntar a ${target(p)}`} busy={saving} onFlip={() => flip(p)} />}
@@ -249,7 +252,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                 </section>
               ))}
               {groups.length === 0 && rest.length === 0 && <p className={css.empty}>Ningún agente coincide</p>}
-              {data.permissions.length === 0 && !search.trim() && <p className={css.empty}>Todavía no hay permisos.{data.canEdit && ' Use el botón + para agregar el primero.'}</p>}
+              {data.permissions.length === 0 && !search.trim() && <p className={css.empty}>{data.openByDefault ? 'Todavía no hay límites.' : 'Todavía no hay permisos.'}{data.canEdit && ' Use el botón + para agregar el primero.'}</p>}
               {rest.length > 0 && (
                 <div className={css.rest}>
                   {!search.trim() && (
@@ -266,7 +269,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                             <Face agent={a} code={a.code} name={a.name} />
                             <span className={css.main}>
                               <span className={css.name}>{a.name}</span>
-                              <span className={css.sub}>{withoutNote(a, by, data.canEdit)}</span>
+                              <span className={css.sub}>{withoutNote(a, by, data.canEdit, data.openByDefault)}</span>
                             </span>
                           </>
                         );

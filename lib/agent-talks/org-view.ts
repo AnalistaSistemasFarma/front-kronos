@@ -19,7 +19,11 @@ export interface OrgAgent {
   allCompanies: boolean;
 }
 export interface OrgLine { from: string; to: string; allTopics: boolean; topics: TopicGrant[]; /** null: a new line, with the limit that it had before or the usual one. */ maxPerDay: number | null; endsAt: string | null }
-export interface OrgDraft { bosses: Record<string, string>; lines: OrgLine[] }
+export interface OrgDraft {
+  bosses: Record<string, string>; lines: OrgLine[];
+  /** Only when the communication is open by default: for each agent, the ones that it may ask without a stored row. The chart never draws a line for them. */
+  defaults?: Record<string, string[]>;
+}
 export interface OrgHistory { at: string; by: string; text: string }
 /** One direction of a pair. */
 export interface OrgPair { from: string; to: string }
@@ -30,6 +34,19 @@ export interface OrgSave { bosses: Array<{ agent: string; boss: string | null }>
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 export const lineOf = (d: OrgDraft, from: string, to: string) => d.lines.find((l) => l.from === from && l.to === to);
+/** Open by default: no administrator limited or closed this direction. */
+export const isDefault = (d: OrgDraft, from: string, to: string) => d.defaults !== undefined && Object.hasOwn(d.defaults, from) && d.defaults[from].includes(to);
+export const isOpen = (d: OrgDraft, from: string, to: string) => lineOf(d, from, to) !== undefined || isDefault(d, from, to);
+export const defaultsFrom = (d: OrgDraft, code: string) => (d.defaults && Object.hasOwn(d.defaults, code) ? d.defaults[code] : []);
+export const defaultsTo = (d: OrgDraft, code: string) => Object.keys(d.defaults ?? {}).filter((from) => isDefault(d, from, code));
+function setDefault(d: OrgDraft, from: string, to: string, on: boolean): OrgDraft {
+  if (isDefault(d, from, to) === on) return d;
+  const others = defaultsFrom(d, from).filter((c) => c !== to);
+  return { ...d, defaults: { ...d.defaults, [from]: on ? [...others, to].sort() : others } };
+}
+/** What a direction without a stored row allows, in the shape of a line: also the explicit topics. */
+export const defaultLine = (from: string, to: string, catalog: TalkTopic[]): OrgLine =>
+  ({ from, to, allTopics: true, topics: catalog.filter((t) => t.explicit).map((t) => ({ topic: t.id, companies: null })), maxPerDay: null, endsAt: null });
 const between = (a: string, b: string) => (l: OrgLine) => (l.from === a && l.to === b) || (l.from === b && l.to === a);
 
 export const bossOf = (d: OrgDraft, code: string): string | null => (Object.hasOwn(d.bosses, code) ? d.bosses[code] : null);
@@ -49,17 +66,17 @@ export const lineKey = (d: OrgDraft, a: string, b: string) => (bossOf(d, b) === 
 export const linesOf = (d: OrgDraft, code: string) => [...new Set(d.lines.filter((l) => l.from === code || l.to === code).map((l) => lineKey(d, l.from, l.to)))];
 
 export function directionOf(d: OrgDraft, a: string, b: string): Direction {
-  const [out, back] = [lineOf(d, a, b), lineOf(d, b, a)];
+  const [out, back] = [isOpen(d, a, b), isOpen(d, b, a)];
   return out && back ? 'both' : out ? 'ab' : back ? 'ba' : 'none';
 }
 
 /** The directions that work today: a general block stops what leaves from an agent, and some agents get no questions. */
 export function liveDirection(agents: OrgAgent[], d: OrgDraft, a: string, b: string): Direction {
-  const works = (from: string, to: string) => Boolean(lineOf(d, from, to)) && !agents.find((x) => x.code === from)?.blocked && agents.find((x) => x.code === to)?.canReceive !== false;
+  const works = (from: string, to: string) => isOpen(d, from, to) && !agents.find((x) => x.code === from)?.blocked && agents.find((x) => x.code === to)?.canReceive !== false;
   const [out, back] = [works(a, b), works(b, a)];
   return out && back ? 'both' : out ? 'ab' : back ? 'ba' : 'none';
 }
-/** The other agents with a line that works, in any direction. Each one counts once, and a boss counts only with a line. */
+/** The other agents with an open direction. Each one counts once, and a boss counts only with an open direction. */
 export const partnersOf = (agents: OrgAgent[], d: OrgDraft, code: string) =>
   agents.map((a) => a.code).filter((c) => c !== code && liveDirection(agents, d, code, c) !== 'none');
 
@@ -69,24 +86,47 @@ const explicit = (catalog: TalkTopic[], id: string) => catalog.some((t) => t.id 
 
 /**
  * A direction that opens copies the topics and the end of the other direction. A line that was there keeps everything that it had.
- * An explicit topic is for one direction only, so it is never copied. A copy without topics stays empty until the person chooses one.
+ * When everything is open by default, a direction without a saved line goes back to that, also a blocked one. An explicit topic is for one direction only, so it is never copied. A copy without topics stays empty until the person chooses one.
  */
 export function withDirection(d: OrgDraft, a: string, b: string, next: Direction, catalog: TalkTopic[], saved?: OrgDraft): OrgDraft {
   const old = d.lines.find(between(a, b));
   const copy = old && { ...old, topics: old.topics.filter((g) => !explicit(catalog, g.topic)), maxPerDay: null };
   const open = (from: string, to: string): OrgLine => lineOf(d, from, to) ?? (saved && lineOf(saved, from, to)) ?? { ...(copy ?? NEW_LINE), from, to };
-  return {
-    ...d,
-    lines: [...d.lines.filter((l) => !between(a, b)(l)), ...(next === 'ab' || next === 'both' ? [open(a, b)] : []), ...(next === 'ba' || next === 'both' ? [open(b, a)] : [])],
-  };
+  let result = d;
+  const lines: OrgLine[] = [];
+  for (const [from, to, on] of [[a, b, next === 'ab' || next === 'both'], [b, a, next === 'ba' || next === 'both']] as const) {
+    const free = on && !lineOf(d, from, to) && (isDefault(d, from, to) || (saved?.defaults !== undefined && !lineOf(saved, from, to)));
+    result = setDefault(result, from, to, free);
+    if (on && !free) lines.push(open(from, to));
+  }
+  return { ...result, lines: [...d.lines.filter((l) => !between(a, b)(l)), ...lines] };
 }
 
 /** Opens one direction and keeps the other one as it is. */
-export const withLine = (d: OrgDraft, from: string, to: string, catalog: TalkTopic[], saved?: OrgDraft) => withDirection(d, from, to, lineOf(d, to, from) ? 'both' : 'ab', catalog, saved);
+export const withLine = (d: OrgDraft, from: string, to: string, catalog: TalkTopic[], saved?: OrgDraft) => withDirection(d, from, to, isOpen(d, to, from) ? 'both' : 'ab', catalog, saved);
 
-/** The panel edits the two directions of a pair together. */
-export const withRules = (d: OrgDraft, a: string, b: string, change: (line: OrgLine) => Partial<OrgLine>): OrgDraft =>
-  ({ ...d, lines: d.lines.map((l) => (between(a, b)(l) ? { ...l, ...change(l) } : l)) });
+/** Leaves one direction as the default, without a limit of its own. */
+export const withDefault = (d: OrgDraft, from: string, to: string): OrgDraft => setDefault({ ...d, lines: d.lines.filter((l) => l.from !== from || l.to !== to) }, from, to, true);
+
+/** A rule that says the same as the default needs no line. */
+const saysDefault = (line: OrgLine) => line.allTopics && line.endsAt === null && (line.maxPerDay ?? DEFAULT_PER_DAY) === DEFAULT_PER_DAY && line.topics.every((g) => g.companies === null);
+
+/**
+ * The panel edits the two directions of a pair together. With `saved`, a direction that is open by default gets a line of its own when the
+ * change gives it another rule, and it loses the line when the rule goes back to the default.
+ */
+export function withRules(d: OrgDraft, a: string, b: string, change: (line: OrgLine) => Partial<OrgLine>, saved?: OrgDraft & { topics: TalkTopic[] }): OrgDraft {
+  let result: OrgDraft = { ...d, lines: d.lines.map((l) => (between(a, b)(l) ? { ...l, ...change(l) } : l)) };
+  if (!saved?.defaults) return result;
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const old = defaultLine(from, to, saved.topics);
+    const line = isDefault(d, from, to) ? { ...old, ...change(old) } : lineOf(result, from, to);
+    if (!line) continue;
+    const free = saysDefault(line);
+    result = { ...setDefault(result, from, to, free), lines: [...result.lines.filter((l) => !(l.from === from && l.to === to)), ...(free ? [] : [line])] };
+  }
+  return result;
+}
 
 export function withBoss(d: OrgDraft, code: string, boss: string | null): OrgDraft {
   const bosses = { ...d.bosses };
@@ -114,6 +154,7 @@ const grantOf = (line: Pick<OrgLine, 'topics'> | undefined, id: string) => line?
 
 /** Turns a topic on or off for a pair. A topic that comes back has the companies that it has saved, also the ones of the other direction. A new one is for every company. */
 export function withTopic(d: OrgDraft, a: string, b: string, id: string, saved: OrgDraft): OrgDraft {
+  // Without the catalog a direction that is open by default stays as it is: it already has every topic.
   const on = grantOf(lineOf(d, a, b) ?? lineOf(d, b, a), id) !== undefined;
   return withRules(d, a, b, (l) => {
     if (on) return { topics: l.topics.filter((g) => g.topic !== id) };
@@ -124,7 +165,7 @@ export function withTopic(d: OrgDraft, a: string, b: string, id: string, saved: 
   });
 }
 /** "All topics" leaves out the topics that a person chose one by one. A line that already has all of them stays as it is. */
-export const withAllTopics = (d: OrgDraft, a: string, b: string): OrgDraft => withRules(d, a, b, (l) => (l.allTopics ? {} : { allTopics: true, topics: [] }));
+export const withAllTopics = (d: OrgDraft, a: string, b: string, saved?: OrgDraft & { topics: TalkTopic[] }): OrgDraft => withRules(d, a, b, (l) => (l.allTopics ? {} : { allTopics: true, topics: [] }), saved);
 
 /** The last day of the line, or '' without an end. */
 export const dayOf = (line: OrgLine) => (line.endsAt === null ? '' : dateField(new Date(line.endsAt)));
@@ -153,6 +194,7 @@ export function topicWords(line: Pick<OrgLine, 'allTopics' | 'topics'>, catalog:
 }
 export const endWords = (line: Pick<OrgLine, 'endsAt'>) => (line.endsAt === null ? 'sin vencimiento' : Number.isNaN(Date.parse(line.endsAt)) ? 'sin fecha válida' : `hasta el ${dateLabel(line.endsAt)}`);
 export const ruleWords = (line: OrgLine, catalog: TalkTopic[]) => `${topicWords(line, catalog)}, ${endWords(line)}`;
+export const DEFAULT_WORDS = 'Abierto por defecto';
 export const canAsk = (from: string, to: string) => `${from} le puede preguntar a ${to}`;
 export function directionWords(a: string, b: string, dir: Direction): string {
   return dir === 'both' ? `${a} y ${b} pueden preguntarse` : dir === 'ab' ? canAsk(a, b) : dir === 'ba' ? canAsk(b, a) : `${a} y ${b} no se comunican`;
@@ -161,7 +203,7 @@ export function directionWords(a: string, b: string, dir: Direction): string {
 /** The state of an agent on its card and in the list. */
 export function talkWords(agents: OrgAgent[], d: OrgDraft, code: string): string {
   const count = partnersOf(agents, d, code).length;
-  return count ? `Habla con ${count}` : linesOf(d, code).length ? 'Sin líneas activas' : 'Sin líneas todavía';
+  return count ? `Habla con ${count}` : d.defaults || linesOf(d, code).length ? 'Sin líneas activas' : 'Sin líneas todavía';
 }
 /** What an agent does with the selected one: `direction` goes from the agent to `other`. */
 export const roleWords = (direction: Direction, other: string) => ({ ab: `Pregunta a ${other}`, ba: `Responde a ${other}`, both: 'Se preguntan', none: null })[direction];
@@ -175,24 +217,29 @@ export interface LineSummary {
   closed: Array<OrgPair & { /** null: nobody opened it. */ why: string | null }>;
 }
 /** It reads only saved data. A line that a block stops is closed, also when its rules are still there. */
-export function summaryOf(saved: Pick<OrgData, 'agents' | 'lines' | 'bosses' | 'blocked'>, a: string, b: string, name: (code: string) => string, catalog: TalkTopic[]): LineSummary {
+export function summaryOf(saved: Pick<OrgData, 'agents' | 'lines' | 'bosses' | 'blocked' | 'defaults'>, a: string, b: string, name: (code: string) => string, catalog: TalkTopic[]): LineSummary {
   const result: LineSummary = { open: [], closed: [] };
   const agentOf = (code: string) => saved.agents.find((x) => x.code === code);
   for (const [from, to] of [[a, b], [b, a]]) {
-    const line = lineOf(saved, from, to);
+    const byDefault = isDefault(saved, from, to);
+    const line = lineOf(saved, from, to) ?? (byDefault ? defaultLine(from, to, catalog) : undefined);
+    // Every topic without an end allows the same as the default, also the explicit topics.
+    const everything = byDefault || (saved.defaults !== undefined && line?.allTopics === true && line.endsAt === null);
     const why = agentOf(to)?.canReceive === false ? `${name(to)} recibe reportes, no preguntas.`
       : agentOf(from)?.blocked ? `${name(from)} tiene un bloqueo general. No le puede preguntar a ningún agente.`
-      : isBlocked(saved, from, to) ? 'Está bloqueado: un administrador cerró este sentido.' : null;
+      : isBlocked(saved, from, to) ? 'Está bloqueado: un administrador cerró este sentido.'
+      // When everything is open by default, only a stored permission that ended leaves a direction without a line and without a block.
+      : !line && saved.defaults ? 'Su permiso venció.' : null;
     if (!line || why) { result.closed.push({ from, to, why }); continue; }
     const block = {
       pairs: [{ from, to }], all: line.allTopics,
-      topics: line.topics.map((g) => {
+      topics: (byDefault ? [] : line.topics).map((g) => {
         const topic = catalog.find((t) => t.id === g.topic);
         return { label: topic?.label ?? g.topic, where: g.companies ? `Solo ${g.companies.map(companyLabel).join(' y ')}` : topic?.byCompany ? 'Todas las empresas' : null };
       }),
-      included: line.allTopics ? catalog.filter((t) => !t.explicit).map((t) => t.label) : [],
-      apart: line.allTopics ? catalog.filter((t) => t.explicit && !grantOf(line, t.id)).map((t) => t.label) : [],
-      end: endWords(line), perDay: line.maxPerDay ?? DEFAULT_PER_DAY,
+      included: line.allTopics ? catalog.filter((t) => everything || !t.explicit).map((t) => t.label) : [],
+      apart: line.allTopics && !everything ? catalog.filter((t) => t.explicit && !grantOf(line, t.id)).map((t) => t.label) : [],
+      end: byDefault ? `${DEFAULT_WORDS.toLowerCase()}, ${endWords(line)}` : endWords(line), perDay: line.maxPerDay ?? DEFAULT_PER_DAY,
     };
     const first = result.open[0];
     if (first && same({ ...first, pairs: 0 }, { ...block, pairs: 0 })) first.pairs.push({ from, to });
@@ -201,7 +248,7 @@ export function summaryOf(saved: Pick<OrgData, 'agents' | 'lines' | 'bosses' | '
   return result;
 }
 /** Whether the draft of this pair is not the saved one. */
-export const isPairChanged = (saved: OrgDraft, draft: OrgDraft, a: string, b: string) => [[a, b], [b, a]].some(([from, to]) => !same(lineOf(saved, from, to), lineOf(draft, from, to)));
+export const isPairChanged = (saved: OrgDraft, draft: OrgDraft, a: string, b: string) => [[a, b], [b, a]].some(([from, to]) => !same(lineOf(saved, from, to), lineOf(draft, from, to)) || isDefault(saved, from, to) !== isDefault(draft, from, to));
 
 /** Every change of the draft in words, and the same changes for the server. `unblocks`: the lines that need the extra confirmation. */
 export function changesOf(saved: OrgDraft & Pick<OrgData, 'version' | 'blocked'>, draft: OrgDraft, name: (code: string) => string, catalog: TalkTopic[]): { words: string[]; unblocks: OrgPair[]; save: OrgSave } {
@@ -220,18 +267,35 @@ export function changesOf(saved: OrgDraft & Pick<OrgData, 'version' | 'blocked'>
     save.lines.push({ ...line, open: true });
     const closed = isBlocked(saved, line.from, line.to);
     if (closed) unblocks.push({ from: line.from, to: line.to });
-    words.push(old ? `${canAsk(name(line.from), name(line.to))}. Ahora: ${ruleWords(line, catalog)}` : `${closed ? 'Se quita un bloqueo' : 'Nueva línea'}: ${canAsk(name(line.from), name(line.to))}. ${ruleWords(line, catalog)}`);
+    words.push(old || isDefault(saved, line.from, line.to) ? `${canAsk(name(line.from), name(line.to))}. Ahora: ${ruleWords(line, catalog)}` : `${closed ? 'Se quita un bloqueo' : 'Nueva línea'}: ${canAsk(name(line.from), name(line.to))}. ${ruleWords(line, catalog)}`);
   }
   for (const line of saved.lines) {
-    if (lineOf(draft, line.from, line.to)) continue;
+    if (isOpen(draft, line.from, line.to)) continue;
     save.lines.push({ ...line, open: false });
-    words.push(`Se quita: ${canAsk(name(line.from), name(line.to))}`);
+    words.push(`${saved.defaults ? 'Se bloquea' : 'Se quita'}: ${canAsk(name(line.from), name(line.to))}`);
+  }
+  // Closing what is open by default stores a block, because the absence of a row means open.
+  for (const from of Object.keys(saved.defaults ?? {})) {
+    for (const to of defaultsFrom(saved, from)) {
+      if (isOpen(draft, from, to)) continue;
+      save.lines.push({ ...NEW_LINE, from, to, open: false });
+      words.push(`Se bloquea: ${canAsk(name(from), name(to))}`);
+    }
+  }
+  for (const from of Object.keys(draft.defaults ?? {})) {
+    for (const to of defaultsFrom(draft, from)) {
+      if (isDefault(saved, from, to)) continue;
+      save.lines.push({ ...NEW_LINE, maxPerDay: DEFAULT_PER_DAY, from, to, open: true });
+      const closed = isBlocked(saved, from, to);
+      if (closed) unblocks.push({ from, to });
+      words.push(`${closed ? 'Se quita un bloqueo. ' : ''}Vuelve a ${DEFAULT_WORDS}: ${canAsk(name(from), name(to))}`);
+    }
   }
   return { words, unblocks, save };
 }
 
 /** A stored change in words. null: this record is not one that a person reads here. */
-export function historyWords(record: { from: string; to: string | null; before: unknown; after: unknown }, catalog: TalkTopic[]): string | null {
+export function historyWords(record: { from: string; to: string | null; before: unknown; after: unknown }, catalog: TalkTopic[], openByDefault = false): string | null {
   const { from, to } = record;
   type Stored = Partial<OrgLine> & { kind?: string; boss?: string | null; blocked?: boolean };
   const after = record.after as Stored | null;
@@ -239,8 +303,9 @@ export function historyWords(record: { from: string; to: string | null; before: 
   if (!after) return null;
   if (after.kind === 'boss') return to ? `${from} queda a cargo de ${to}` : `${from} queda sin jefe`;
   if (to === null) return after.blocked ? `${from} no le puede preguntar a ningún agente` : `${from}: cambió el permiso para todos los agentes`;
-  if (after.blocked) return `Se quitó: ${canAsk(from, to)}`;
-  const line: OrgLine = { from, to, allTopics: after.allTopics === true, topics: after.topics ?? [], maxPerDay: null, endsAt: after.endsAt ?? null };
+  if (after.blocked) return `${openByDefault ? 'Se bloqueó' : 'Se quitó'}: ${canAsk(from, to)}`;
+  const line: OrgLine = { from, to, allTopics: after.allTopics === true, topics: after.topics ?? [], maxPerDay: after.maxPerDay ?? null, endsAt: after.endsAt ?? null };
+  if (openByDefault && saysDefault(line)) return `Vuelve a ${DEFAULT_WORDS}: ${canAsk(from, to)}`;
   const words = `${canAsk(from, to)}. ${ruleWords(line, catalog)}`;
   return before && !before.blocked ? `Ajuste: ${words}` : words;
 }

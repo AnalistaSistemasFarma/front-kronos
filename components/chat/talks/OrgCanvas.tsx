@@ -4,7 +4,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { UnstyledButton } from '@mantine/core';
 import { IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowsLeftRight, IconArrowsUpDown, IconArrowUp, IconChevronDown, IconLock, IconMinus, IconPlus } from '@tabler/icons-react';
 import { areaKey, arrowed, fitsTogether, NO_AREA, place, placeAround, route, teamKey, type Way } from '../../../lib/agent-talks/org-layout';
-import { areKin, bossOf, companyWords, directionWords, isUnder, lineKey, liveDirection, partnersOf, roleWords, talkWords, teamOf, type Direction, type OrgAgent } from '../../../lib/agent-talks/org-view';
+import { areKin, bossOf, companyWords, directionWords, isUnder, lineKey, lineOf, liveDirection, partnersOf, roleWords, talkWords, teamOf, type Direction, type OrgAgent } from '../../../lib/agent-talks/org-view';
 import type { OrgScreen, Pick } from './OrgPanels';
 import { CompanyMark, Face } from './parts';
 import css from './orgChart.module.css';
@@ -56,13 +56,14 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
   const codes = useMemo(() => data.agents.map((a) => a.code), [data.agents]);
   const chart = useMemo(() => place(data.agents, draft, closed), [data.agents, draft, closed]);
   // Without a selection the chart shows only the hierarchy. An agent shows its own lines, and a line shows only itself.
+  // A pair that is open by default has no line: its cards stand out and say who asks whom.
   const { center, near, pairs } = useMemo(() => {
     if (!selected) return { center: null, near: null, pairs: [] as string[] };
     const [one, others] = selected.kind === 'agent' ? [selected.code, partnersOf(data.agents, draft, selected.code)] : [selected.a, [selected.b]];
     return { center: selected.kind === 'agent' ? one : null, near: new Set([one, ...others]), pairs: others.map((c) => lineKey(draft, one, c)) };
   }, [selected, data.agents, draft]);
   const { placement, lines, apart } = useMemo(() => {
-    const direct = pairs.filter((k) => { const [a, b] = k.split('|'); return !areKin(draft, a, b) && liveDirection(data.agents, draft, a, b) !== 'none'; });
+    const direct = pairs.filter((k) => { const [a, b] = k.split('|'); return !areKin(draft, a, b) && (lineOf(draft, a, b) || lineOf(draft, b, a)) && liveDirection(data.agents, draft, a, b) !== 'none'; });
     const drawn = route(chart, draft, codes, direct);
     if (!near || !selected || (drawn.length === direct.length && fitsTogether(chart, near))) return { placement: chart, lines: drawn, apart: false };
     // Too many lines, or too far: the agents go in groups, and the title of each group says who asks whom.
@@ -256,7 +257,7 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
   };
 
   // The legend explains only the marks that are on the screen.
-  const marks = new Set((near ? pairs.map((k) => k.split('|')) : placement.dots.map((o) => [o.boss, o.agent])).map(([a, b]) => liveDirection(data.agents, draft, a, b)));
+  const marks = new Set((near ? pairs.map((k) => k.split('|')).filter(([a, b]) => areKin(draft, a, b) || lineOf(draft, a, b) || lineOf(draft, b, a)) : placement.dots.map((o) => [o.boss, o.agent])).map(([a, b]) => liveDirection(data.agents, draft, a, b)));
 
   return (
     <div>

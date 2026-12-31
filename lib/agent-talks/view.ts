@@ -16,7 +16,7 @@ interface ExchangeBase { id: number; from: string; fromName: string; to: string;
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
 export interface TalkReport extends ExchangeBase { urgent: boolean; told: number; toldAt: string | null; seenAt: string | null }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
-export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; canEdit: boolean; timeoutSeconds: number }
+export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; canEdit: boolean; timeoutSeconds: number; /** A pair without a permission is open. */ openByDefault?: boolean }
 
 export const PAGE = 50;
 export const DEFAULT_PER_DAY = 20;
@@ -74,10 +74,14 @@ export interface Note { text: string; tone?: 'late' | 'risk' }
 export const explicitOf = (p: TalkPermission, catalog: TalkTopic[], now: Date): TalkTopic[] =>
   p.endsAt === null || !active(p, now) ? [] : catalog.filter((t) => t.explicit && p.topics.some((g) => g.topic === t.id));
 
-export function permissionNotes(p: TalkPermission, now: Date, catalog: TalkTopic[] = []): Note[] {
+/** Every topic without an end: when a pair without a permission is open, this one allows the same. */
+export const isWide = (p: Pick<TalkPermission, 'blocked' | 'allTopics' | 'endsAt'>) => !p.blocked && p.allTopics && p.endsAt === null;
+
+export function permissionNotes(p: TalkPermission, now: Date, catalog: TalkTopic[] = [], openByDefault = false): Note[] {
   if (p.blocked) return [{ text: 'Bloqueado', tone: 'late' }];
   if (expired(p, now)) return [{ text: 'Vencido', tone: 'late' }];
   const use = p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar';
+  if (openByDefault && p.to !== null && isWide(p) && p.maxPerDay === DEFAULT_PER_DAY) return [{ text: `Abierto por defecto. ${use}` }];
   const left = p.endsAt === null ? null : -daysAgo(p.endsAt, now);
   if (left !== null && left <= 7) return [{ text: left === 0 ? 'Vence hoy.' : left === 1 ? 'Vence mañana.' : `Vence en ${left} días.`, tone: 'risk' }];
   const topics = p.allTopics ? `Todos los temas${explicitOf(p, catalog, now).map((t) => `, y ${t.label.toLowerCase()}`).join('')}.` : p.topics.length === 0 ? 'Ningún tema.' : p.topics.length === 1 ? '1 tema.' : `${p.topics.length} temas.`;
@@ -114,8 +118,8 @@ export function agentsWithout(data: TalksData, by: GroupBy, search: string): Tal
 }
 
 /** The step that opens a permission for this agent, or the reason why nobody can ask it. */
-export const withoutNote = (agent: TalkAgent, by: GroupBy, canEdit: boolean): string =>
-  by === 'answers' && !agent.canReceive ? 'Protegido. Nadie puede preguntarle' : canEdit ? 'Agregar permiso' : 'Sin permisos';
+export const withoutNote = (agent: TalkAgent, by: GroupBy, canEdit: boolean, openByDefault = false): string =>
+  by === 'answers' && !agent.canReceive ? 'Protegido. Nadie puede preguntarle' : openByDefault ? 'Abierto por defecto' : canEdit ? 'Agregar permiso' : 'Sin permisos';
 
 const sameCompanies = (a: string[] | null, b: string[] | null) => a === b || (a !== null && b !== null && a.length === b.length && a.every((c) => b.includes(c)));
 
@@ -147,11 +151,15 @@ export function toggleTopic(topics: TopicGrant[], topic: TalkTopic, catalog: Tal
 export type PermissionChange = Pick<TalkPermission, 'from' | 'to' | 'blocked' | 'allTopics' | 'topics' | 'maxPerDay' | 'endsAt'>;
 export const changeOf = (p: PermissionChange): PermissionChange => ({ from: p.from, to: p.to, blocked: p.blocked, allTopics: p.allTopics, topics: p.topics, maxPerDay: p.maxPerDay, endsAt: p.endsAt });
 
+/** Gives a pair the same as the default, without a limit of its own. The row stays, so the history keeps the change. */
+export const defaultChange = ({ from, to }: Pick<TalkPermission, 'from' | 'to'>): PermissionChange => ({ from, to, blocked: false, allTopics: true, topics: [], maxPerDay: DEFAULT_PER_DAY, endsAt: null });
+
 /**
  * Null: the person must complete it in the form, because it ended or because nothing would be open.
- * Unblocking does not open again a topic that needs its own permission: the person turns it on.
+ * Unblocking does not open again a topic that needs its own permission: the person turns it on. When everything is open by default, it gives that back.
  */
-export function flipped(p: TalkPermission, now: Date, catalog: TalkTopic[] = []): PermissionChange | null {
+export function flipped(p: TalkPermission, now: Date, catalog: TalkTopic[] = [], openByDefault = false): PermissionChange | null {
+  if (openByDefault && p.blocked && p.to !== null) return defaultChange(p);
   if (active(p, now)) return { ...changeOf(p), blocked: true };
   const topics = p.topics.filter((g) => !catalog.some((t) => t.explicit && t.id === g.topic));
   // The block of every agent goes away and opens nothing: each pair keeps its own permission.
@@ -213,10 +221,10 @@ export function readForm(form: PermissionForm, edited: TalkPermission | null, da
 
 // ── Conversations ──────────────────────────────────────────────────────────
 
-export type ResultFilter = 'all' | 'waiting' | 'answered' | 'refused' | 'expired';
+export type ResultFilter = 'all' | 'waiting' | 'answered' | 'refused' | 'no-connection' | 'expired';
 export type KindFilter = 'all' | 'question' | 'report';
 export const RESULTS: ReadonlyArray<{ value: ResultFilter; label: string }> = [
-  { value: 'all', label: 'Todas' }, { value: 'waiting', label: 'Esperando autorización' }, { value: 'answered', label: 'Respondidas' }, { value: 'refused', label: 'Rechazadas' }, { value: 'expired', label: 'Vencidas' },
+  { value: 'all', label: 'Todas' }, { value: 'waiting', label: 'Esperando autorización' }, { value: 'answered', label: 'Respondidas' }, { value: 'refused', label: 'Rechazadas' }, { value: 'no-connection', label: 'Sin conexión' }, { value: 'expired', label: 'Vencidas' },
 ];
 export const KINDS: ReadonlyArray<{ value: KindFilter; label: string }> = [{ value: 'all', label: 'Preguntas y reportes' }, { value: 'question', label: 'Solo preguntas' }, { value: 'report', label: 'Solo reportes' }];
 
@@ -235,7 +243,11 @@ export function addPage<T extends { id: number }>(old: T[], page: T[]): T[] {
   return [...old, ...page.filter((x) => !known.has(x.id))];
 }
 
+/** The permission was fine: the agent has no tool or data for that topic, or not for that company. */
+const isUnconnected = (e: Exchange) => e.result === 'no-connection' || e.result === 'no-company-connection';
+
 function resultOf(e: Exchange): ResultFilter | 'open' {
+  if (isUnconnected(e)) return 'no-connection';
   if (e.status === 'refused' || e.status === 'failed') return 'refused';
   if (e.kind === 'report') return 'all';
   return e.status === 'waiting' || e.status === 'answered' || e.status === 'expired' ? e.status : 'open';
@@ -262,6 +274,7 @@ function stateNotes(e: Exchange): Note[] {
     if (e.urgent) notes.push({ text: 'Urgente.', tone: 'late' });
   }
   if (e.result === 'topic') return [...notes, { text: 'Tema no permitido.', tone: 'late' }];
+  if (isUnconnected(e)) return [...notes, { text: 'Sin conexión.', tone: 'late' }];
   if (e.status === 'refused') notes.push({ text: e.kind === 'report' ? 'Rechazado.' : 'Rechazada.', tone: 'late' });
   if (e.status === 'failed') notes.push({ text: 'Sin respuesta.', tone: 'late' });
   if (e.status === 'expired') notes.push({ text: 'Vencida.', tone: 'late' });
@@ -299,9 +312,12 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
     topic: 'El tema no está en la lista de temas permitidos.',
     'topic-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema.`,
     'company-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema en esa empresa.`,
+    'no-connection': 'No tiene conexión a ese tema.',
+    'no-company-connection': 'No tiene conexión a ese tema en esa empresa.',
     'no-operator': `${e.toName} no tiene un responsable que pueda autorizar.`,
     'operator-no': `El responsable de ${e.toName} decidió no compartir.`,
-    limit: `${e.fromName} llegó a su límite de preguntas.`,
+    // The agent that answers reports it. A question over the limit of the asker is never stored.
+    limit: `${e.toName} llegó a su límite de hoy.`,
     stopped: `${e.toName} está apagado. La pregunta no se contestó.`,
     error: `${e.toName} no pudo terminar la respuesta.`,
     'card-expired': `El responsable de ${e.toName} no decidió a tiempo. La pregunta se cerró sin respuesta.`,
@@ -315,9 +331,9 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
 }
 
 const CHOICES: Record<string, string> = { once: 'Responder esta vez', always: 'Permitir siempre este tema', no: 'No compartir' };
-export function authorizedBy(q: TalkQuestion): string | null {
+export function authorizedBy(q: TalkQuestion, openByDefault = false): string | null {
   if (q.decision && CHOICES[q.decision]) return [q.decidedBy, CHOICES[q.decision], q.decidedAt && fullMoment(q.decidedAt)].filter(Boolean).join('. ');
-  return q.route === 'direct' ? 'Un permiso de esta página' : null;
+  return q.route === 'direct' ? (openByDefault ? 'Un permiso de esta página o la regla abierta por defecto' : 'Un permiso de esta página') : null;
 }
 
 /** The first notice counts. Its hour alone is enough on the same day. */

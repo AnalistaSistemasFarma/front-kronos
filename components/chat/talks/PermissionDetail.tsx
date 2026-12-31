@@ -2,11 +2,11 @@
 
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
-import { active, companiesText, dateLabel, expired, fullMoment, type TalkPermission, type TalkTopic } from '../../../lib/agent-talks/view';
+import { active, companiesText, dateLabel, DEFAULT_PER_DAY, expired, fullMoment, isWide, type TalkPermission, type TalkTopic } from '../../../lib/agent-talks/view';
 import { Facts, Switch } from './parts';
 import css from './talks.module.css';
 
-export default function PermissionDetail({ permission: p, topics, now, count, canEdit, busy, onTopic, onEdit, onToggle, onConversations }: {
+export default function PermissionDetail({ permission: p, topics, now, count, canEdit, busy, openByDefault, onTopic, onEdit, onToggle, onDefault, onConversations }: {
   permission: TalkPermission;
   topics: TalkTopic[];
   now: Date;
@@ -14,9 +14,12 @@ export default function PermissionDetail({ permission: p, topics, now, count, ca
   count: number;
   canEdit: boolean;
   busy: boolean;
+  /** A pair without a permission is open. */
+  openByDefault: boolean;
   onTopic: (topic: TalkTopic) => void;
   onEdit: () => void;
   onToggle: () => void;
+  onDefault: () => void;
   onConversations: () => void;
 }) {
   const everyone = p.to === null;
@@ -29,6 +32,7 @@ export default function PermissionDetail({ permission: p, topics, now, count, ca
         <p className={css.reason}>
           {everyone ? `${p.fromName} no puede preguntar a ningún agente.` : `${p.fromName} no puede preguntar a ${p.toName}.`} La pregunta se rechaza y nadie recibe una solicitud.
         </p>
+        {openByDefault && !everyone && canEdit && <p className={css.explain}>Al quitar el bloqueo queda abierto por defecto: todos los temas y todas las empresas.</p>}
         <Facts rows={[['Último cambio', changed]]} />
         <div className={css.foot}>
           {see}
@@ -41,8 +45,9 @@ export default function PermissionDetail({ permission: p, topics, now, count, ca
   const until = p.endsAt === null ? 'Sin fecha' : dateLabel(p.endsAt);
   const today = `${p.today} de ${p.maxPerDay}`;
   const isOn = (t: TalkTopic) => p.topics.some((g) => g.topic === t.id);
-  // "All topics" does not include the ones that need their own permission.
-  const shown = p.allTopics ? topics.filter((t) => t.explicit) : topics;
+  // "All topics" does not include the ones that need their own permission, except when it says the same as the default.
+  const wide = openByDefault && !everyone && isWide(p);
+  const shown = wide ? [] : p.allTopics ? topics.filter((t) => t.explicit) : topics;
   const companies = companiesText(p, topics, companyLabel);
   return (
     <>
@@ -64,6 +69,7 @@ export default function PermissionDetail({ permission: p, topics, now, count, ca
       {(see || canEdit) && (
         <div className={css.foot}>
           {see}
+          {canEdit && openByDefault && !everyone && !(wide && p.maxPerDay === DEFAULT_PER_DAY) && <UnstyledButton disabled={busy} onClick={onDefault}>Volver a Abierto por defecto</UnstyledButton>}
           {canEdit && <UnstyledButton className={css.primary} onClick={onEdit}>Cambiar límites</UnstyledButton>}
         </div>
       )}
