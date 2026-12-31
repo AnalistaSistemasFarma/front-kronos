@@ -1,3 +1,4 @@
+import { normalizeCursor } from '../theme/cursor';
 import { normalizeCelebration } from './celebration';
 
 /**
@@ -75,12 +76,15 @@ export function normalizeBarAgentPref(value: unknown): BarAgentPref {
 /** Emoji celebrations of the person (lib/ui/celebration.ts). */
 export const PREF_CELEBRATION = 'feedback.celebration';
 
+/** Cursor of the person (lib/theme/cursor.ts). */
+export const PREF_CURSOR = 'appearance.cursor';
+
 export function widthsKey(table: string): string {
   return `${WIDTHS_PREFIX}${table}`;
 }
 
 export function isAllowedPrefKey(key: string): boolean {
-  return key === PREF_COMPANY_COLORS || key === PREF_REQUEST_INDICATORS || key === PREF_BAR_AGENT || key === PREF_CELEBRATION || isRequestSortKey(key) || /^tables\.widths\.[a-z0-9-]{1,60}$/.test(key);
+  return key === PREF_COMPANY_COLORS || key === PREF_REQUEST_INDICATORS || key === PREF_BAR_AGENT || key === PREF_CELEBRATION || key === PREF_CURSOR || isRequestSortKey(key) || /^tables\.widths\.[a-z0-9-]{1,60}$/.test(key);
 }
 
 /** Valida y normaliza el valor según la clave (null = inválido). */
@@ -97,6 +101,10 @@ export function normalizePrefValue(key: string, value: unknown): string | null {
   if (key === PREF_CELEBRATION) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     return JSON.stringify(normalizeCelebration(value));
+  }
+  if (key === PREF_CURSOR) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    return JSON.stringify(normalizeCursor(value));
   }
   if (isRequestSortKey(key)) {
     return typeof value === 'string' && REQUEST_SORT_VALUES.includes(value) ? JSON.stringify(value) : null;
