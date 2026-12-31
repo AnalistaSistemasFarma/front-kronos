@@ -38,13 +38,16 @@ describe('routeOf', () => {
   it('answers directly with the general permission, for every agent and every topic without its own permission', () => {
     for (const topic of [...TOPICS.filter((t) => !t.explicit).map((t) => t.id), ANY_TOPIC]) expect(routeOf(everything, null, topic, 'GSS', NOW)).toBe('direct');
   });
-  it('asks the operator only about another topic of a live permission', () => {
+  it('says what a live permission does not have: the topic, or the company of that topic', () => {
     const sales = permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] });
     expect(routeOf(null, sales, 'sales', 'RYAN', NOW)).toBe('direct');
-    expect(routeOf(null, sales, 'sales', 'FARMA', NOW)).toBe('card');
-    expect(routeOf(null, sales, 'inventory', 'RYAN', NOW)).toBe('card');
+    for (const company of ['FARMA', null]) expect(routeOf(null, sales, 'sales', company, NOW)).toBe('company-missing');
+    expect(routeOf(null, sales, 'inventory', 'RYAN', NOW)).toBe('topic-missing');
+    expect(routeOf(null, permission(), 'sales', 'RYAN', NOW)).toBe('topic-missing');
+    // An ended permission says nothing about its topics.
+    expect(routeOf(permission({ idTo: null, topics: [{ topic: 'inventory', companies: null }] }), { ...sales, endsAt: '2030-01-09T00:00:00.000Z' }, 'sales', 'FARMA', NOW)).toBe('topic-missing');
   });
-  it('is closed without a live permission: no card, also after its end', () => {
+  it('is closed without a live permission, also after its end', () => {
     const ended = permission({ topics: [{ topic: 'sales', companies: null }], endsAt: '2030-01-09T00:00:00.000Z' });
     for (const topic of TOPICS.map((t) => t.id)) {
       expect(routeOf(null, null, topic, 'RYAN', NOW)).toBe('blocked');
@@ -52,11 +55,11 @@ describe('routeOf', () => {
       expect(routeOf({ ...everything, endsAt: ended.endsAt }, ended, topic, 'RYAN', NOW)).toBe('blocked');
     }
   });
-  it('refuses a blocked pair without a card, also with the general permission', () => {
+  it('refuses a blocked pair, also with the general permission', () => {
     expect(routeOf(everything, permission({ blocked: true }), 'sales', 'RYAN', NOW)).toBe('blocked');
     expect(routeOf({ ...everything, blocked: true }, null, 'sales', 'RYAN', NOW)).toBe('blocked');
   });
-  it('gives no card for a topic that nobody can authorize', () => {
+  it('refuses a topic that nobody can authorize', () => {
     expect(routeOf(null, null, 'mail', null, NOW)).toBe('topic');
     expect(routeOf(null, permission({ topics: [{ topic: 'sales', companies: null }] }), ANY_TOPIC, null, NOW)).toBe('topic');
   });
@@ -97,7 +100,7 @@ describe('the work notes of an agent', () => {
     ['a withdrawn permission', everything, permission({ topics: [] })],
     ['a blocked pair', everything, permission({ topics: [grant], blocked: true })],
     ['a general block', { ...everything, blocked: true }, pair],
-  ])('refuses without a card: %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
+  ])('refuses: %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
   it('does not come with a permission for all the topics at once', () => {
     expect(routeOf(null, pair, ANY_TOPIC, null, NOW)).toBe('topic');
   });
@@ -113,7 +116,7 @@ describe('withTopic', () => {
   it('adds one company to one topic and never widens another topic', () => {
     const next = withTopic(permission({ topics: [{ topic: 'sales', companies: ['RYAN'] }] }), 'inventory', 'FARMA');
     expect(routeOf(null, { ...next, idTo: 2 }, 'inventory', 'FARMA', NOW)).toBe('direct');
-    expect(routeOf(null, { ...next, idTo: 2 }, 'sales', 'FARMA', NOW)).toBe('card');
+    expect(routeOf(null, { ...next, idTo: 2 }, 'sales', 'FARMA', NOW)).toBe('company-missing');
   });
   it('does not change the end or the daily limit', () => {
     expect(withTopic(permission(), 'sales', 'RYAN')).toMatchObject({ topics: [{ topic: 'sales', companies: ['RYAN'] }], endsAt: permission().endsAt, maxPerDay: 5 });
@@ -196,9 +199,9 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
-    const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', AGENT_TALKS_CARD_HOURS: '25' };
-    expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90, cardHours: 24 });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
+    const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', };
+    expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90 });
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
   });
   it('keeps the questions of one message between 3 and 20', () => {

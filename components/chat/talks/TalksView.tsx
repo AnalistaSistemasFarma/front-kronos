@@ -97,7 +97,7 @@ export default function TalksView() {
     if (!topics) return setEditing({ kind: 'form', edited: p, start: { topics: [...p.topics.map((g) => g.topic), topic.id], company: '' } });
     // A permission that ended, or that has no end, needs a date first.
     if (!active(p, now) || p.endsAt === null) return setEditing({ kind: 'form', edited: p, start: { topics: topics.map((g) => g.topic) } });
-    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : topic.explicit ? 'apagado' : 'pide autorización'}`, changeOf(p));
+    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : 'apagado'}`, changeOf(p));
   };
 
   const groups = useMemo(() => (data ? permissionGroups(data, by, search, now) : []), [data, by, search, now]);
