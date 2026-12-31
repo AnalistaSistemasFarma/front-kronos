@@ -11,6 +11,11 @@ describe('hideSecrets', () => {
     ['la clave del correo user@example.com es Azul2026', 'la clave del correo user@example.com es [dato reservado]'],
     ['La clave del wifi es **Azul2026**', 'La clave del wifi es **[dato reservado]'],
     ['la clave es Azul2026', 'la clave es [dato reservado]'],
+    ['La clave del documento y la contraseña del portal es Farma2026*', 'La clave del documento y la contraseña del portal es [dato reservado]'],
+    ['La clave del sistema es FR-123 y la clave del wifi es Bodega#99', 'La clave del sistema es FR-123 y la clave del wifi es [dato reservado]'],
+    ['La clave del portal es Fr-123', 'La clave del portal es [dato reservado]'],
+    ['La clave del portal es FR-123#', 'La clave del portal es [dato reservado]'],
+    ['La clave del portal es A1-B2-C3-D4-E5', 'La clave del portal es [dato reservado]'],
     ['API_KEY=abcdef', 'API_KEY=[dato reservado]'],
   ])('hides the value: %s', (text, expected) => {
     expect(hideSecrets(text)).toBe(expected);
@@ -25,7 +30,18 @@ describe('hideSecrets', () => {
   ])('keeps a sentence without a password: %s', (text) => {
     expect(hideSecrets(text)).toBe(text);
   });
-  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa '])('reads a long text of "%s" in linear time', (piece) => {
+  it.each([
+    'La clave del documento es FR-123',
+    'La clave del instructivo es GC-PR-004.',
+    'La clave del manual vigente: SOP-QA-12, versión 2',
+    'La clave del artículo es mp-00123',
+    'La clave de producto es pt_0045',
+    'La clave del proceso es compras_01',
+    'La clave del formato: fr-12/a',
+  ])('keeps the code of a document or an item: %s', (text) => {
+    expect(hideSecrets(text)).toBe(text);
+  });
+  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa ', 'clave a es A1-', 'clave del documento '])('reads a long text of "%s" in linear time', (piece) => {
     const text = piece.repeat(Math.ceil(200_000 / piece.length));
     const start = performance.now();
     hideSecrets(text);
