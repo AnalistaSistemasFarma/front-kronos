@@ -20,15 +20,17 @@ async function signIn(context: BrowserContext, baseURL: string) {
 
 const PAIR = { from: 'lead', to: 'demo', fromName: 'Agente guía', toName: 'Agente demo', person: 'Admin', at: '2026-12-30T15:00:00.000Z' };
 const QUESTION = { ...PAIR, id: 7, topic: 'requests', topicLabel: 'Solicitudes y casos', company: 'GSS', route: 'direct', status: 'answered', result: null, decision: null, decidedBy: null, decidedAt: null, seconds: 20 };
+const REPORT = { ...QUESTION, id: 9, at: '2026-12-30T16:00:00.000Z', topicLabel: 'Reporte de prueba', status: 'received', seconds: null, urgent: false, told: 1, toldAt: null, seenAt: null };
 const TEXTS = { question: 'Pregunta completa de la prueba, con todo su texto.', answer: 'Respuesta completa de la prueba.', textUntil: '2027-03-30T15:00:00.000Z' };
 
-async function simulate(page: Page, canEdit = true, canReadTexts = false) {
+async function simulate(page: Page, canEdit = true, canReadTexts = false, reports: unknown[] = []) {
   const saved: Array<Record<string, unknown>> = [];
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/talks**', async (r) => {
     if (r.request().method() === 'POST') {
       saved.push(r.request().postDataJSON());
       if (r.request().postDataJSON().action === 'texts') return r.fulfill({ json: TEXTS });
+      if (r.request().postDataJSON().action === 'report-text') return r.fulfill({ json: { text: 'Reporte completo de la prueba.', textUntil: TEXTS.textUntil } });
       return r.fulfill({ json: { ok: true, saved: r.request().postDataJSON() } });
     }
     if (r.request().url().includes('org=1')) {
@@ -36,7 +38,7 @@ async function simulate(page: Page, canEdit = true, canReadTexts = false) {
     }
     const permission = { ...LINE, fromName: 'Agente guía', toName: 'Agente demo', blocked: false, today: 0, lastUse: null, changedBy: 'Admin', changedAt: '2026-12-30T18:00:00.000Z' };
     const excerpt = canReadTexts && r.request().url().includes('texts=1') ? { text: '¿Cuántas solicitudes hay?', answer: 'Hay tres.' } : undefined;
-    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [{ ...QUESTION, excerpt }], reports: [], canReadTexts, canEdit, timeoutSeconds: 180 } });
+    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [{ ...QUESTION, excerpt }], reports, canReadTexts, canEdit, timeoutSeconds: 180 } });
   });
   return saved;
 }
@@ -224,6 +226,56 @@ test.describe('Agent org chart', () => {
     await page.getByRole('tab', { name: 'Conversaciones' }).click();
     await expect(row).toContainText('Hay tres.');
     expect(reads.at(-1)).toBe(true);
+  });
+
+  test('desktop: only a choice of the person loads the complete text, not the item that opens itself', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page, true, true, [REPORT]);
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-card-lead')).toBeVisible();
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const panel = page.getByTestId('talks-view').getByLabel('Detalle', { exact: true });
+    const readButton = page.getByTestId('talks-read');
+    const search = page.getByRole('searchbox');
+
+    // The report opens itself, then the search and the filter change the first item.
+    await expect(panel).toContainText('Agente guía reportó a Agente demo');
+    await search.fill('solicitudes');
+    await expect(panel).toContainText('Agente guía preguntó a Agente demo');
+    await search.fill('');
+    await expect(panel).toContainText('Agente guía reportó a Agente demo');
+    await page.getByRole('button', { name: 'Opciones' }).click();
+    await page.getByRole('menuitem', { name: 'Solo preguntas' }).click();
+    await expect(panel).toContainText('Agente guía preguntó a Agente demo');
+    await page.waitForTimeout(300);
+    expect(sent).toEqual([]);
+    await expect(readButton).toHaveText('Leer pregunta y respuesta');
+
+    // A click on the row that is already open reads it one time.
+    const row = page.getByTestId('talks-row-question-7');
+    await row.click();
+    await expect(panel).toContainText(TEXTS.question);
+    await row.click();
+    await page.getByRole('button', { name: 'Limpiar' }).click();
+    await expect(panel).toContainText(TEXTS.question);
+    expect(sent).toEqual([{ action: 'texts', id: 7 }]);
+
+    // The chosen row leaves with a search and comes back: that is not a new choice.
+    await search.fill('reporte');
+    await expect(readButton).toHaveText('Leer el reporte');
+    await search.fill('');
+    await expect(readButton).toHaveText('Leer pregunta y respuesta');
+    await page.waitForTimeout(300);
+    expect(sent).toHaveLength(1);
+
+    // The button and the keyboard are choices too.
+    await readButton.click();
+    await expect(panel).toContainText(TEXTS.question);
+    expect(sent).toHaveLength(2);
+    await page.getByTestId('talks-row-report-9').press('Enter');
+    await expect(panel).toContainText('Reporte completo de la prueba.');
+    expect(sent.slice(2)).toEqual([{ action: 'report-text', id: 9 }]);
   });
 
   test('phone: another person keeps the row without texts', async ({ page, context, baseURL }) => {

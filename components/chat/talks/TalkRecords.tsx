@@ -52,6 +52,9 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const [closed, setClosed] = useState<string[]>([]);
   const [showRest, setShowRest] = useState(false);
   const [chosen, setChosen] = useState<Record<RecordTab, string | null>>({ permissions: null, exchanges: null });
+  // The row the person just chose. Its detail uses it one time to load the complete text, because that reading is recorded.
+  const [toRead, setToRead] = useState<string | null>(null);
+  const choiceUsed = useCallback(() => setToRead(null), []);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
@@ -192,7 +195,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
           />
         ),
       }
-    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} /> };
+    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
 
   return (
     <div className={css.view} data-testid='talks-view'>
@@ -290,7 +293,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                       const row = exchangeRow(e, companyLabel);
                       return (
                       <li key={exchangeKey(e)} className={css.item}>
-                        <UnstyledButton className={`${css.row} ${row.about ? css.withText : ''}`} aria-current={wide && exchange === e ? true : undefined} onClick={() => choose(exchangeKey(e))} data-testid={`talks-row-${exchangeKey(e)}`}>
+                        <UnstyledButton className={`${css.row} ${row.about ? css.withText : ''}`} aria-current={wide && exchange === e ? true : undefined} onClick={() => { choose(exchangeKey(e)); setToRead(exchangeKey(e)); }} data-testid={`talks-row-${exchangeKey(e)}`}>
                           <Face agent={byCode.get(e.from)} code={e.from} name={e.fromName} />
                           <span className={css.main}>
                             <span className={css.name}>{row.title}</span>
