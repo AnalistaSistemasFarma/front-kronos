@@ -90,6 +90,11 @@ describe('the work notes of an agent', () => {
   });
   it.each<[string, Permission | null, Permission | null]>([
     ['no permission', null, null],
+    ['an ended permission alone', null, permission({ topics: [grant], endsAt: '2030-01-10T12:00:00.000Z' })],
+    ['a blocked pair', everything, permission({ topics: [grant], blocked: true })],
+    ['a general block', { ...everything, blocked: true }, pair],
+  ])('has no way at all with %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
+  it.each<[string, Permission | null, Permission | null]>([
     ['a permission for another topic', null, permission({ topics: [{ topic: 'sales', companies: null }] })],
     ['a pair with every topic', null, permission({ allTopics: true })],
     ['the general permission', everything, null],
@@ -98,9 +103,7 @@ describe('the work notes of an agent', () => {
     ['an ended permission', everything, permission({ topics: [grant], endsAt: '2030-01-10T12:00:00.000Z' })],
     ['a permission without an end', null, permission({ topics: [grant], endsAt: null })],
     ['a withdrawn permission', everything, permission({ topics: [] })],
-    ['a blocked pair', everything, permission({ topics: [grant], blocked: true })],
-    ['a general block', { ...everything, blocked: true }, pair],
-  ])('refuses: %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('blocked'));
+  ])('says that the topic is missing with %s', (_name, general, own) => expect(routeOf(general, own, NOTES, null, NOW)).toBe('topic-missing'));
   it('does not come with a permission for all the topics at once', () => {
     expect(routeOf(null, pair, ANY_TOPIC, null, NOW)).toBe('topic');
   });

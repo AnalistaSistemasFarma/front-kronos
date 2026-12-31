@@ -135,6 +135,7 @@ describe('the function of the person and the line', () => {
     ['the function with a closed line', null, pair({ is_blocked: true }), 'refused', 'blocked'],
   ])('%s', async (_name, refusal, permissionRow, status, result) => {
     script('LEFT JOIN dbo.agent_talk_permission', [permissionRow]);
+    script('AS refused_tries', [{ day: 0, message: 0 }]);
     script('AS agent, COALESCE', [{ agent: 0, pair: 0, message: 0 }]);
     script('AS working', [{ working: 0 }]);
     script('AS connected', [{ connected: 1 }]);

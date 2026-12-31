@@ -71,11 +71,11 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';
-  if (known.explicit) return live(pair, now) && allows(pair, topic, company) ? 'direct' : 'blocked';
   if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
   const open = [general, pair].filter((p): p is Permission => live(p, now));
   if (open.length === 0) return 'blocked';
-  return open.some((p) => p.topics.some((g) => g.topic === topic)) ? 'company-missing' : 'topic-missing';
+  // An explicit topic has no companies. Without its own live grant the topic itself is missing.
+  return !known.explicit && open.some((p) => p.topics.some((g) => g.topic === topic)) ? 'company-missing' : 'topic-missing';
 }
 
 /** Whether an administrator let this agent ask that one about something. A pair without topics does not count. */

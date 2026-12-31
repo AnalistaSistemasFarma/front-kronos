@@ -3,7 +3,7 @@ import type { TopicGrant } from './rules';
 /** What the administration screen shows and sends. No React and no node modules: the browser loads this file. */
 
 export interface TalkAgent { code: string; name: string; avatarUrl: string | null; avatarVersion: number | null; canReceive: boolean }
-/** `explicit`: only the permission of one pair opens it. "All topics" and a card do not. */
+/** `explicit`: only the permission of one pair that names it opens it. "All topics" does not. */
 export interface TalkTopic { id: string; label: string; byCompany: boolean; explicit?: boolean }
 export interface TalkPermission {
   from: string; fromName: string;
