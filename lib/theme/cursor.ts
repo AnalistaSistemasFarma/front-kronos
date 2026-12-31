@@ -6,6 +6,8 @@
  * each of those rules becomes `var(--c-pointer, pointer)` in the open page: it keeps its weight and its conditions,
  * and without the variable it is the native cursor again.
  */
+import { textCursor } from './cursorText';
+
 export const CURSOR_SETS = ['original', 'ink', 'soft', 'accent', 'stroke', 'pixel', 'signal'] as const;
 export type CursorSet = (typeof CURSOR_SETS)[number];
 export type DrawnSet = Exclude<CursorSet, 'original'>;
@@ -91,10 +93,7 @@ export function rewriteRules(rules: Iterable<CSSRule>): void {
       for (const property of ['cursor', ...CURSOR_VARIABLES]) {
         const value = drawnValue(style.getPropertyValue(property));
         if (!value) continue;
-        const priority = style.getPropertyPriority(property);
-        style.setProperty(property, value, priority);
-        // Paragraphs inside a clickable card show its cursor, as they do without a drawing.
-        if (property === 'cursor') style.setProperty('--c-plain', value, priority);
+        style.setProperty(property, value, style.getPropertyPriority(property));
       }
     }
     if (styleSheet) rewriteRules(styleSheet.cssRules);
@@ -106,35 +105,48 @@ const inlineSelector = (keyword: string) =>
   // As React writes it on the server and as the browser writes it later. The start keeps out names such as `--label-cursor`.
   [`^="cursor: ${keyword}"`, `*=" cursor: ${keyword}"`, `^="cursor:${keyword}"`, `*=";cursor:${keyword}"`].map((s) => `[style${s}]`).join(',');
 
-/** Styles of a cursor. `value` gives the image of each state. */
+/**
+ * Styles of a cursor. `value` gives the image of each state. The first layer repeats what a browser does by itself; its
+ * `auto` is the arrow, and `cursorText.ts` marks what has text under the mouse.
+ */
 export function cursorCss(value: (state: CursorState) => string): string {
-  const drawn = (selector: string, state: CursorState) => `${selector}{cursor:var(--c-${state});--c-plain:var(--c-${state})}`;
   return `@layer cursor-base{
-html{cursor:var(--c-default)}
-${drawn('a[href]', 'pointer')}
-${drawn('button,select,label,input', 'default')}
-${drawn('input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=range],[type=color],[type=file]),textarea,[contenteditable=true]', 'text')}
-p,h1,h2,h3,h4,h5,h6,td,dd,blockquote,pre{cursor:var(--c-plain)}
+html{cursor:var(--c-auto)}
+[data-cursor-text]{cursor:var(--c-text)}
+a[href]{cursor:var(--c-pointer)}
+button,select,label,input{cursor:var(--c-default)}
+input:not([type=checkbox],[type=radio],[type=button],[type=submit],[type=reset],[type=range],[type=color],[type=file]),textarea,[contenteditable]:not([contenteditable=false]){cursor:var(--c-text)}
+input:disabled:disabled,textarea:disabled{cursor:var(--c-default)}
 }
 @media (pointer:fine){
-html[data-cursor]{${CURSOR_STATES.map((s) => `--c-${s}:${value(s)}`).join(';')};--c-plain:var(--c-text)}
-${[...KEYWORDS].map(([keyword, state]) => `${inlineSelector(keyword)}{cursor:var(--c-${state})!important;--c-plain:var(--c-${state})!important}`).join('\n')}
+html[data-cursor]{${CURSOR_STATES.map((s) => `--c-${s}:${value(s)}`).join(';')};--c-auto:${value('default').replace(/default$/, 'auto')}}
+${[...KEYWORDS].map(([keyword, state]) => `${inlineSelector(keyword)}{cursor:var(--c-${state})!important}`).join('\n')}
 }`;
 }
 
-const done = new WeakSet<CSSStyleSheet>();
+/** Looks at a sheet that cannot be read before it is left alone (about ten seconds). */
+export const SHEET_TRIES = 40;
 
-function rewriteNewSheets(): void {
-  for (const sheet of document.styleSheets) {
-    if (done.has(sheet)) continue;
-    done.add(sheet);
-    try {
-      rewriteRules(sheet.cssRules);
-    } catch {
-      // A sheet of another site cannot be read: its rules keep the native cursor.
+/** Changes the sheets that are new since the last call. */
+export function sheetRewriter() {
+  const done = new WeakSet<CSSStyleSheet>();
+  const tries = new WeakMap<CSSStyleSheet, number>();
+  return (sheets: Iterable<CSSStyleSheet>) => {
+    for (const sheet of sheets) {
+      if (done.has(sheet)) continue;
+      try {
+        rewriteRules(sheet.cssRules);
+        done.add(sheet);
+      } catch {
+        // Still loading, or of another site: that one never opens and its rules keep the native cursor.
+        const count = (tries.get(sheet) ?? 0) + 1;
+        tries.set(sheet, count);
+        if (count >= SHEET_TRIES) done.add(sheet);
+      }
     }
-  }
+  };
 }
+const rewriteNewSheets = sheetRewriter();
 
 /** A CSS cursor image is always still: while the thing under the mouse is busy, each drawing replaces the last one. */
 function busyCursor(value: (state: 'wait' | 'progress', frame: number) => string) {
@@ -175,7 +187,8 @@ function busyCursor(value: (state: 'wait' | 'progress', frame: number) => string
       restore();
       const under = [...document.querySelectorAll<HTMLElement>(':hover')].at(-1);
       const found = under?.style && /(wait|progress)$/.exec(getComputedStyle(under).cursor)?.[1];
-      if (!under || !found) return stop();
+      // An editor watches the styles of its content: there the drawing stays still.
+      if (!under || !found || under.closest('[contenteditable]')) return stop();
       element = under;
       before = under.style.cursor;
       written = before;
@@ -198,9 +211,8 @@ export async function applyCursor({ set, size }: { set: DrawnSet; size: CursorSi
   style.textContent = cursorCss((state) => cursorValue(set, state, { accent, px }));
   // First in the page: its layer is the weakest one, below any rule of the app.
   document.head.prepend(style);
-  if (style.sheet) done.add(style.sheet);
   root.dataset.cursor = set;
-  rewriteNewSheets();
+  rewriteNewSheets(document.styleSheets);
 
   const frames = new Map<string, string>();
   const busy = busyCursor((state, frame) => {
@@ -208,9 +220,11 @@ export async function applyCursor({ set, size }: { set: DrawnSet; size: CursorSi
     if (!frames.has(key)) frames.set(key, cursorValue(set, state, { accent, px, frame }));
     return frames.get(key)!;
   });
+  const lookForText = textCursor(signal);
   const timer = setInterval(() => {
     if (document.hidden) return;
-    rewriteNewSheets();
+    lookForText();
+    rewriteNewSheets(document.styleSheets);
     if (!still) busy.look();
   }, LOOK_MS);
 

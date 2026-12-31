@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUSY_FRAMES, CURSOR_SETS, CURSOR_STATES, cursorCss, drawnValue, normalizeCursor, rewriteRules, type DrawnSet } from './cursor';
+import { BUSY_FRAMES, CURSOR_SETS, CURSOR_STATES, SHEET_TRIES, cursorCss, drawnValue, normalizeCursor, rewriteRules, sheetRewriter, type DrawnSet } from './cursor';
 import { cursorValue, drawCursor } from './cursorArt';
 
 const accent = '#1f3a8a';
@@ -58,15 +58,40 @@ describe('cursor of the person', () => {
     const label = rule({ '--label-cursor': 'pointer' });
     const none = rule({ color: 'red' });
     rewriteRules([plain.css, { cssRules: [strong.css, label.css, none.css] } as unknown as CSSRule]);
-    expect(plain.values).toEqual({ cursor: 'var(--c-pointer, pointer)', '--c-plain': 'var(--c-pointer, pointer)' });
+    expect(plain.values).toEqual({ cursor: 'var(--c-pointer, pointer)' });
     expect(strong.values.cursor).toBe('var(--c-not-allowed, not-allowed) !important');
     expect(label.values).toEqual({ '--label-cursor': 'var(--c-pointer, pointer)' });
     expect(none.values).toEqual({ color: 'red' });
   });
 
+  it('tries again a sheet that is still loading, and gives up on one that never opens', () => {
+    const late = rule({ cursor: 'pointer' });
+    let reads = 0;
+    const sheet = (opensAt: number) =>
+      ({
+        get cssRules() {
+          reads += 1;
+          if (reads < opensAt) throw new Error('SecurityError');
+          return [late.css];
+        },
+      }) as unknown as CSSStyleSheet;
+    const loading = [sheet(3)];
+    const rewrite = sheetRewriter();
+    for (let i = 0; i < 6; i += 1) rewrite(loading);
+    expect(late.values.cursor).toBe('var(--c-pointer, pointer)');
+    expect(reads).toBe(3);
+
+    reads = 0;
+    const foreign = [sheet(Infinity)];
+    for (let i = 0; i < SHEET_TRIES * 2; i += 1) rewrite(foreign);
+    expect(reads).toBe(SHEET_TRIES);
+  });
+
   it('gives every state its variable, only for a mouse', () => {
     const css = cursorCss((state) => `url("x") 1 1, ${state}`);
     for (const state of CURSOR_STATES) expect(css).toContain(`--c-${state}:url("x") 1 1, ${state}`);
+    // The arrow of `auto` keeps its name: that is how the page knows where to look for text.
+    expect(css).toContain('--c-auto:url("x") 1 1, auto}');
     expect(css.indexOf('@media (pointer:fine)')).toBeLessThan(css.indexOf('--c-default:'));
     // «grab» also matches «grabbing»: the longer name goes later and wins.
     expect(css.indexOf('cursor: grabbing"')).toBeGreaterThan(css.indexOf('cursor: grab"'));
