@@ -15,6 +15,12 @@ describe('fitImages', () => {
     expect(out).toContain('max-width:min(100%,648px) !important;height:auto !important;aspect-ratio:408.824/147');
   });
 
+  it('reads the sizes that Word writes in points and inches', () => {
+    expect(fitImages(`<img src="${SRC}" width="600" height="300" style="width:6.25in;height:3.125in">`)).toContain('height:auto !important;aspect-ratio:600/300');
+    expect(fitImages(`<img src="${SRC}" style="width:450pt;height:225pt;max-width:450pt">`)).toContain('max-width:min(100%,450pt) !important;height:auto !important;aspect-ratio:600/300');
+    expect(fitImages(`<img src="${SRC}" style="width:100%;height:300px">`)).not.toContain('aspect-ratio');
+  });
+
   it('limits an image without style or with another limit', () => {
     expect(fitImages(`<img src="${SRC}">`)).toBe(`<img src="${SRC}" style="max-width:100% !important">`);
     expect(fitImages(`<img src="${SRC}" style="max-width:none">`)).toContain('max-width:none;max-width:100% !important');
