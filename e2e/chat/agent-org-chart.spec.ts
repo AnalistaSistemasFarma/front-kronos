@@ -18,19 +18,27 @@ async function signIn(context: BrowserContext, baseURL: string) {
   await context.addCookies([{ name: 'next-auth.session-token', value: token, domain: new URL(baseURL).hostname, path: '/', httpOnly: true, sameSite: 'Lax' }]);
 }
 
-async function simulate(page: Page, canEdit = true) {
+const PAIR = { from: 'lead', to: 'demo', fromName: 'Agente guía', toName: 'Agente demo', person: 'Admin', at: '2026-12-30T15:00:00.000Z' };
+const QUESTION = { ...PAIR, id: 7, topic: 'requests', topicLabel: 'Solicitudes y casos', company: 'GSS', route: 'direct', status: 'answered', result: null, decision: null, decidedBy: null, decidedAt: null, seconds: 20 };
+const REPORT = { ...QUESTION, id: 9, at: '2026-12-30T16:00:00.000Z', topicLabel: 'Reporte de prueba', status: 'received', seconds: null, urgent: false, told: 1, toldAt: null, seenAt: null };
+const TEXTS = { question: 'Pregunta completa de la prueba, con todo su texto.', answer: 'Respuesta completa de la prueba.', textUntil: '2027-03-30T15:00:00.000Z' };
+
+async function simulate(page: Page, canEdit = true, canReadTexts = false, reports: unknown[] = []) {
   const saved: Array<Record<string, unknown>> = [];
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/talks**', async (r) => {
     if (r.request().method() === 'POST') {
       saved.push(r.request().postDataJSON());
+      if (r.request().postDataJSON().action === 'texts') return r.fulfill({ json: TEXTS });
+      if (r.request().postDataJSON().action === 'report-text') return r.fulfill({ json: { text: 'Reporte completo de la prueba.', textUntil: TEXTS.textUntil } });
       return r.fulfill({ json: { ok: true, saved: r.request().postDataJSON() } });
     }
     if (r.request().url().includes('org=1')) {
       return r.fulfill({ json: { agents: AGENTS, bosses: { demo: 'lead' }, lines: [LINE, ONE_WAY, OTHER_WAY], blocked: [{ from: 'lead', to: 'other' }], topics: TOPICS, history: [], version: 'v1', canEdit } });
     }
     const permission = { ...LINE, fromName: 'Agente guía', toName: 'Agente demo', blocked: false, today: 0, lastUse: null, changedBy: 'Admin', changedAt: '2026-12-30T18:00:00.000Z' };
-    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [], reports: [], canReadTexts: false, canEdit, timeoutSeconds: 180 } });
+    const excerpt = canReadTexts && r.request().url().includes('texts=1') ? { text: '¿Cuántas solicitudes hay?', answer: 'Hay tres.' } : undefined;
+    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [{ ...QUESTION, excerpt }], reports, canReadTexts, canEdit, timeoutSeconds: 180 } });
   });
   return saved;
 }
@@ -139,6 +147,151 @@ test.describe('Agent org chart', () => {
     expect(saved[0]).toMatchObject({ before: { blocked: false } });
     expect(saved[1]).toMatchObject({ blocked: false, before: { blocked: true } });
     await expect(page.getByRole('tab', { name: 'Permisos' })).toBeVisible();
+  });
+
+  test('phone: a reader sees the question in the list, and the complete text when it opens', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page, true, true);
+    await page.goto('/process/chat/controls/talks');
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const row = page.getByTestId('talks-row-question-7');
+    await expect(row).toContainText('¿Cuántas solicitudes hay?');
+    await expect(row).toContainText('Hay tres.');
+    await expect(row).toContainText('Agente guía → Agente demo. Solicitudes y casos. GSS');
+    expect(sent).toHaveLength(0);
+    await row.click();
+    await expect(page.getByText(TEXTS.question)).toBeVisible();
+    await expect(page.getByText(TEXTS.answer)).toBeVisible();
+    await expect(page.getByText('Su lectura quedó registrada.')).toBeVisible();
+    expect(sent).toEqual([{ action: 'texts', id: 7 }]);
+  });
+
+  test('phone: the tabs stay in one line with their margin, also with a wide font', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    await simulate(page);
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-row-demo')).toBeVisible();
+    for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+      if (font) await page.addStyleTag({ content: `[role=tab] { font-family: ${font} !important; letter-spacing: 1px !important; }` });
+      for (const width of [320, 375, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        // From the chart the header is a new one, so its line starts at the first tab.
+        await page.getByRole('tab', { name: 'Organigrama' }).click();
+        await page.getByRole('tab', { name: 'Conversaciones' }).click();
+        await expect(page.getByTestId('talks-row-question-7')).toBeVisible();
+        const seen = await page.getByRole('tablist').evaluate((line) => {
+          const box = line.getBoundingClientRect();
+          const all = [...line.children].map((t) => ({ rect: t.getBoundingClientRect(), fits: t.scrollWidth <= t.clientWidth && parseFloat(getComputedStyle(t).paddingRight) >= 8 }));
+          const last = all[all.length - 1].rect;
+          return { fits: all.every((t) => t.fits), oneLine: all.every((t) => t.rect.top === all[0].rect.top), selectedInView: last.right <= box.right + 1 && last.left >= box.left - 1, pageScrolls: document.documentElement.scrollWidth > window.innerWidth };
+        });
+        expect(seen, `${width}px ${font}`).toEqual({ fits: true, oneLine: true, selectedInView: true, pageScrolls: false });
+      }
+    }
+  });
+
+  test('desktop: a refresh from another tab does not ask for the texts', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(context, baseURL!);
+    await simulate(page, true, true);
+    const reads: boolean[] = [];
+    page.on('request', (r) => { if (r.method() === 'GET' && r.url().includes('/api/chat/talks') && !r.url().includes('org=1')) reads.push(r.url().includes('texts=1')); });
+    const row = page.getByTestId('talks-row-question-7');
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-card-lead')).toBeVisible();
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    await expect(row).toContainText('Hay tres.');
+    expect(reads.at(-1)).toBe(true);
+
+    // The chart saves, and that refreshes the hidden list.
+    await page.getByRole('tab', { name: 'Organigrama' }).click();
+    let before = reads.length;
+    await page.getByTestId('org-dot-lead|demo').click();
+    await page.getByRole('radio', { name: 'Sin línea. No se comunican' }).check();
+    await page.getByRole('button', { name: 'Revisar y guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect.poll(() => reads.length).toBeGreaterThan(before);
+    expect(reads.slice(before)).not.toContain(true);
+
+    // A change in Permisos refreshes it too.
+    await page.getByRole('tab', { name: 'Permisos' }).click();
+    before = reads.length;
+    await page.getByRole('switch').first().click({ force: true });
+    await expect.poll(() => reads.length).toBeGreaterThan(before);
+    expect(reads.slice(before)).not.toContain(true);
+
+    // The texts come back with the list.
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    await expect(row).toContainText('Hay tres.');
+    expect(reads.at(-1)).toBe(true);
+  });
+
+  test('desktop: only a choice of the person loads the complete text, not the item that opens itself', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page, true, true, [REPORT]);
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-card-lead')).toBeVisible();
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const panel = page.getByTestId('talks-view').getByLabel('Detalle', { exact: true });
+    const readButton = page.getByTestId('talks-read');
+    const search = page.getByRole('searchbox');
+
+    // The report opens itself, then the search and the filter change the first item.
+    await expect(panel).toContainText('Agente guía reportó a Agente demo');
+    await search.fill('solicitudes');
+    await expect(panel).toContainText('Agente guía preguntó a Agente demo');
+    await search.fill('');
+    await expect(panel).toContainText('Agente guía reportó a Agente demo');
+    await page.getByRole('button', { name: 'Opciones' }).click();
+    await page.getByRole('menuitem', { name: 'Solo preguntas' }).click();
+    await expect(panel).toContainText('Agente guía preguntó a Agente demo');
+    await page.waitForTimeout(300);
+    expect(sent).toEqual([]);
+    await expect(readButton).toHaveText('Leer pregunta y respuesta');
+
+    // A click on the row that is already open reads it one time.
+    const row = page.getByTestId('talks-row-question-7');
+    await row.click();
+    await expect(panel).toContainText(TEXTS.question);
+    await row.click();
+    await page.getByRole('button', { name: 'Limpiar' }).click();
+    await expect(panel).toContainText(TEXTS.question);
+    expect(sent).toEqual([{ action: 'texts', id: 7 }]);
+
+    // The chosen row leaves with a search and comes back: that is not a new choice.
+    await search.fill('reporte');
+    await expect(readButton).toHaveText('Leer el reporte');
+    await search.fill('');
+    await expect(readButton).toHaveText('Leer pregunta y respuesta');
+    await page.waitForTimeout(300);
+    expect(sent).toHaveLength(1);
+
+    // The button and the keyboard are choices too.
+    await readButton.click();
+    await expect(panel).toContainText(TEXTS.question);
+    expect(sent).toHaveLength(2);
+    await page.getByTestId('talks-row-report-9').press('Enter');
+    await expect(panel).toContainText('Reporte completo de la prueba.');
+    expect(sent.slice(2)).toEqual([{ action: 'report-text', id: 9 }]);
+  });
+
+  test('phone: another person keeps the row without texts', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page);
+    const asked: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('texts=1')) asked.push(r.url()); });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const row = page.getByTestId('talks-row-question-7');
+    await expect(row).toContainText('Agente guía preguntó a Agente demo');
+    await row.click();
+    await expect(page.getByText('Usted no está en la lista de personas que pueden leer')).toBeVisible();
+    expect(sent).toHaveLength(0);
+    expect(asked).toHaveLength(0);
   });
 
   test('a person who cannot configure only reads', async ({ page, context, baseURL }) => {

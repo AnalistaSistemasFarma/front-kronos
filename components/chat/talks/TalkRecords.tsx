@@ -7,9 +7,10 @@ import { IconCheck, IconChevronDown } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import PhoneScreenHeader from '../../ui/phone/PhoneScreenHeader';
 import {
-  KINDS, PAGE, RESULTS, active, addPage, agentsWithout, changeOf, clock, exchangeGroups, exchangeKey, exchangeNotes, exchangeTitle, flipped, keyOf, permissionGroups, permissionNotes, timeline, toggleTopic, withoutNote,
+  KINDS, PAGE, RESULTS, active, addPage, agentsWithout, changeOf, clock, exchangeGroups, exchangeKey, exchangeRow, exchangeTitle, flipped, keyOf, permissionGroups, permissionNotes, timeline, toggleTopic, withoutNote,
   type GroupBy, type KindFilter, type PermissionChange, type PermissionForm as Form, type ResultFilter, type TalkPermission, type TalkTopic, type TalksData,
 } from '../../../lib/agent-talks/view';
+import { companyLabel } from '../../../lib/agent-controls/wording';
 import ExchangeDetail from './ExchangeDetail';
 import PermissionDetail from './PermissionDetail';
 import PermissionForm from './PermissionForm';
@@ -19,8 +20,8 @@ import css from './talks.module.css';
 export type RecordTab = 'permissions' | 'exchanges';
 type Editing = { edited: TalkPermission | null; start?: Partial<Form> };
 
-async function read(query = ''): Promise<{ data: TalksData } | { error: string; again: boolean }> {
-  const res = await fetch(`/api/chat/talks${query}`, { cache: 'no-store' }).catch(() => null);
+async function read(texts: boolean, cursor = ''): Promise<{ data: TalksData } | { error: string; again: boolean }> {
+  const res = await fetch(`/api/chat/talks?${[texts && 'texts=1', cursor].filter(Boolean).join('&')}`, { cache: 'no-store' }).catch(() => null);
   const body = (await res?.json().catch(() => null)) as (TalksData & { error?: string }) | null;
   if (res?.ok && body) return { data: body };
   if (res?.status === 404) return { error: 'Las conversaciones entre agentes están apagadas.', again: false };
@@ -34,6 +35,12 @@ async function read(query = ''): Promise<{ data: TalksData } | { error: string; 
 export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: RecordTab | null; tabs: ReactNode; onTab: (tab: RecordTab) => void; /** Goes up when the chart saved. */ changed: number }) {
   const wide = useMediaQuery('(min-width: 992px)', false, { getInitialValueInEffect: true });
   const [data, setData] = useState<TalksData | null>(null);
+  // Each text of the list is recorded for its reader, so the page asks for them only while a reader has the list open.
+  const readsList = tab === 'exchanges' && Boolean(data?.canReadTexts);
+  const listOpen = useRef(false);
+  useEffect(() => { listOpen.current = readsList; }, [readsList]);
+  // False also after a refresh from another tab: that one came without texts.
+  const [textsReady, setTextsReady] = useState(false);
   const [failure, setFailure] = useState<{ error: string; again: boolean } | null>(null);
   const [more, setMore] = useState({ questions: false, reports: false });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -45,20 +52,30 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const [closed, setClosed] = useState<string[]>([]);
   const [showRest, setShowRest] = useState(false);
   const [chosen, setChosen] = useState<Record<RecordTab, string | null>>({ permissions: null, exchanges: null });
+  // The row the person just chose. Its detail uses it one time to load the complete text, because that reading is recorded.
+  const [toRead, setToRead] = useState<string | null>(null);
+  const choiceUsed = useCallback(() => setToRead(null), []);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [now, setNow] = useState(() => new Date());
 
+  // Only the last load counts: an older one, without texts, can end later.
+  const lastLoad = useRef(0);
   const load = useCallback(async () => {
-    const answer = await read();
+    const turn = ++lastLoad.current;
+    const texts = listOpen.current;
+    const answer = await read(texts);
+    if (turn !== lastLoad.current) return;
     if ('error' in answer) return setFailure(answer);
     setFailure(null);
     setNow(new Date());
     setData(answer.data);
+    setTextsReady(texts);
     setMore({ questions: answer.data.questions.length === PAGE, reports: answer.data.reports.length === PAGE });
   }, []);
   useEffect(() => void load(), [load, changed]);
+  useEffect(() => { if (readsList && !textsReady) void load(); }, [readsList, textsReady, load]);
   useEffect(() => setSearch(''), [tab]);
 
   /** `before`: what the person saw. The server refuses the change when another person changed it since then. */
@@ -70,8 +87,10 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
     const body = (await res?.json().catch(() => null)) as { error?: string; saved?: PermissionChange } | null;
     if (res?.ok) {
       // The record of questions keeps its loaded pages.
-      const fresh = await read();
+      const texts = listOpen.current;
+      const fresh = await read(texts);
       if ('data' in fresh) {
+        setTextsReady(texts);
         setNow(new Date());
         setData((old) => ({ ...fresh.data, questions: addPage(fresh.data.questions, old?.questions ?? []), reports: addPage(fresh.data.reports, old?.reports ?? []) }));
       }
@@ -111,7 +130,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const days = useMemo(() => exchangeGroups(all, { search, result, kind, pair }, now), [all, search, result, kind, pair, now]);
 
   if (!tab) return null;
-  if (failure || !data) {
+  if (failure || !data || (readsList && !textsReady)) {
     return (
       <div className={css.view}>
         <PhoneScreenHeader title={wide ? 'Conversaciones entre agentes' : 'Agentes'} testId='talks' tabs={tabs} />
@@ -138,7 +157,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const loadMore = async () => {
     setLoadingMore(true);
     const cursor = [more.questions && `before=${data.questions.at(-1)!.id}`, more.reports && `beforeReport=${data.reports.at(-1)!.id}`].filter(Boolean).join('&');
-    const answer = await read(`?${cursor}`);
+    const answer = await read(readsList, cursor);
     setLoadingMore(false);
     if ('error' in answer) return void toast.error(answer.error);
     setData((old) => ({ ...answer.data, questions: more.questions ? addPage(old!.questions, answer.data.questions) : old!.questions, reports: more.reports ? addPage(old!.reports, answer.data.reports) : old!.reports }));
@@ -176,7 +195,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
           />
         ),
       }
-    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} /> };
+    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
 
   return (
     <div className={css.view} data-testid='talks-view'>
@@ -270,18 +289,22 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                 <section key={d.title} className={css.group}>
                   <h2 className={css.day}>{d.title}</h2>
                   <ul className={css.list}>
-                    {d.items.map((e) => (
+                    {d.items.map((e) => {
+                      const row = exchangeRow(e, companyLabel);
+                      return (
                       <li key={exchangeKey(e)} className={css.item}>
-                        <UnstyledButton className={css.row} aria-current={wide && exchange === e ? true : undefined} onClick={() => choose(exchangeKey(e))} data-testid={`talks-row-${exchangeKey(e)}`}>
+                        <UnstyledButton className={`${css.row} ${row.about ? css.withText : ''}`} aria-current={wide && exchange === e ? true : undefined} onClick={() => { choose(exchangeKey(e)); setToRead(exchangeKey(e)); }} data-testid={`talks-row-${exchangeKey(e)}`}>
                           <Face agent={byCode.get(e.from)} code={e.from} name={e.fromName} />
                           <span className={css.main}>
-                            <span className={css.name}>{exchangeTitle(e)}</span>
-                            <Notes notes={exchangeNotes(e)} />
+                            <span className={css.name}>{row.title}</span>
+                            {row.notes.length > 0 && <Notes notes={row.notes} />}
+                            {row.about && <span className={css.about}>{row.about}</span>}
                           </span>
                           <time className={css.time} dateTime={e.at}>{clock(e.at)}</time>
                         </UnstyledButton>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </section>
               ))}

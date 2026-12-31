@@ -538,14 +538,14 @@ export async function savePermission(input: PermissionInput, seen: unknown, acto
   });
 }
 
-/** Permissions with their last use. The row of every agent only blocks, so without a block there is nothing to show. */
+/** Permissions with their last use. `today` counts what uses the daily limit, so not the refused tries. The row of every agent only blocks, so without a block there is nothing to show. */
 export async function listPermissions() {
   return run(async (request) => {
     const r = await request().query(`
       SELECT f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day,
         ${iso('p.ends_at')} AS ends_at, p.changed_by AS changedBy, ${iso('p.changed_at')} AS changedAt,
         (SELECT ${iso('MAX(r.created_at)')} FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to)) AS lastUse,
-        (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to) AND r.created_at >= ${TODAY}) AS today
+        (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to) AND r.created_at >= ${TODAY} AND NOT ${REFUSED_TRY}) AS today
       FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to
       WHERE p.id_to IS NOT NULL OR p.is_blocked = 1 ORDER BY f.display_name, t.display_name;`);
     return r.recordset.map((x) => {
@@ -590,6 +590,16 @@ export async function agentsFor(idFrom: number, permissions: Permission[], setti
   });
 }
 
+/** The start of the texts in a list. The complete ones come with `readTexts`. */
+export interface Excerpt { text: string; answer: string | null }
+export const EXCERPT_LENGTH = 200;
+/** One line of text. The query reads one character more, to know that there is more text. */
+export function excerptOf(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  // The cut can leave half of a character that uses two units.
+  return text.length > EXCERPT_LENGTH ? `${line.slice(0, EXCERPT_LENGTH - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : line;
+}
+
 /** The audit, without texts. */
 export async function listQuestions(before: number | null, take = 50) {
   return run(async (request) => {
@@ -611,5 +621,25 @@ export async function readTexts(id: number, reader: string): Promise<{ question:
       SELECT CASE WHEN text_until > SYSUTCDATETIME() THEN question END AS question, CASE WHEN text_until > SYSUTCDATETIME() THEN answer END AS answer, ${iso('text_until')} AS textUntil
       FROM dbo.agent_talk_request WHERE id_request = @id;`);
     return r.recordset[0] ?? null;
+  });
+}
+
+/**
+ * The start of the texts of a page of the list. Each reader has one record for each question, and one more when an answer came after it:
+ * a list that loads again adds no rows. The record is in the same transaction. If it fails, the texts do not come out.
+ */
+export async function readExcerpts(ids: number[], reader: string): Promise<Map<number, Excerpt>> {
+  if (ids.length === 0) return new Map();
+  return inTransaction(async (request) => {
+    const r = await request().input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids)).input('reader', sql.NVarChar(255), reader).input('length', sql.Int, EXCERPT_LENGTH + 1)
+      .query<{ id: number | string; question: string; answer: string | null }>(`
+      DECLARE @page TABLE (id_request BIGINT NOT NULL PRIMARY KEY, question NVARCHAR(400) NOT NULL, answer NVARCHAR(400) NULL, finished_at DATETIME2(3) NULL);
+      INSERT INTO @page (id_request, question, answer, finished_at)
+      SELECT r.id_request, LEFT(r.question, @length), LEFT(r.answer, @length), r.finished_at FROM dbo.agent_talk_request r
+      WHERE r.id_request IN (SELECT CAST(value AS BIGINT) FROM OPENJSON(@ids)) AND r.question IS NOT NULL AND r.text_until > SYSUTCDATETIME();
+      INSERT INTO dbo.agent_talk_text_access (id_request, read_by) SELECT p.id_request, @reader FROM @page p
+      WHERE NOT EXISTS (SELECT 1 FROM dbo.agent_talk_text_access x WITH (UPDLOCK, HOLDLOCK) WHERE x.id_request = p.id_request AND x.read_by = @reader AND (p.answer IS NULL OR x.read_at >= p.finished_at));
+      SELECT id_request AS id, question, answer FROM @page;`);
+    return new Map(r.recordset.map((x) => [Number(x.id), { text: excerptOf(x.question), answer: x.answer ? excerptOf(x.answer) : null }]));
   });
 }

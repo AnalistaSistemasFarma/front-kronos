@@ -23,9 +23,9 @@ vi.mock('../../mssqlPool', () => {
 
 
 import { cardHash, questionHash } from '../rules';
-import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
+import { createReport, markReportsTold, readReportExcerpts, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, MAX_REFUSED_PER_DAY, MAX_REFUSED_PER_MESSAGE, permissionsFrom, recordPresence, readTexts, savePermission } from '../store';
+import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, EXCERPT_LENGTH, excerptOf, finishQuestion, lateResults, maintainTalks, MAX_REFUSED_PER_DAY, MAX_REFUSED_PER_MESSAGE, listPermissions, permissionsFrom, recordPresence, readExcerpts, readTexts, savePermission } from '../store';
 
 const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
@@ -370,6 +370,51 @@ it('records the reader before it returns the texts, in one transaction', async (
   expect(await readTexts(7, 'reader@example.com')).toMatchObject({ question: 'q' });
   expect(db.log.at(-1)?.input).toMatchObject({ id: 7, reader: 'reader@example.com' });
   expect(db.commits).toBe(1);
+});
+
+describe('the start of the texts in a list', () => {
+  const LONG = 'x'.repeat(EXCERPT_LENGTH + 1);
+  it('records the reader and gives the texts in one transaction, each question once', async () => {
+    script('INSERT INTO dbo.agent_talk_text_access', [{ id: '7', question: LONG, answer: 'a\n\nb' }, { id: '8', question: 'q', answer: null }]);
+    const found = await readExcerpts([7, 8, 9], 'reader@example.com');
+    expect([...found]).toEqual([[7, { text: `${'x'.repeat(EXCERPT_LENGTH - 1)}…`, answer: 'a b' }], [8, { text: 'q', answer: null }]]);
+    const { text, input } = db.log.at(-1)!;
+    expect(input).toEqual({ ids: '[7,8,9]', reader: 'reader@example.com', length: EXCERPT_LENGTH + 1 });
+    expect(text).toContain('r.text_until > SYSUTCDATETIME()');
+    expect(text).toMatch(/NOT EXISTS \(SELECT 1 FROM dbo\.agent_talk_text_access x WITH \(UPDLOCK, HOLDLOCK\)/);
+    expect(db.commits).toBe(1);
+  });
+  it('records a report once for the list, and only the reports that still have a text', async () => {
+    script('LEFT(r.body', [{ id: '9', text: 'Three lots came.' }]);
+    expect([...(await readReportExcerpts([9, 10], 'admin1'))]).toEqual([[9, { text: 'Three lots came.', answer: null }]]);
+    const record = db.log.find((q) => q.text.includes('INSERT INTO dbo.agent_talk_report_reading'))!;
+    expect(record.input).toMatchObject({ ids: '[9]', reader: 'admin1', kind: 'audit', once: true });
+    expect(db.log.some((q) => q.text.includes('agent_talk_report_notice'))).toBe(false);
+    expect(db.commits).toBe(1);
+  });
+  it.each([
+    ['questions', () => readExcerpts([9], 'reader@example.com')],
+    ['reports', () => readReportExcerpts([9], 'admin1')],
+  ])('gives no text when the record fails: %s', async (_name, read) => {
+    script('LEFT(r.body', [{ id: '9', text: 'secret' }]);
+    db.affected = (text) => { if (/INSERT INTO dbo\.agent_talk_(text_access|report_reading)/.test(text)) throw new Error('no record'); return 1; };
+    await expect(read()).rejects.toThrow('no record');
+    expect(db.commits).toBe(0);
+    expect(db.rollbacks).toBe(1);
+  });
+  it('asks nothing for an empty page', async () => {
+    expect((await readExcerpts([], 'r')).size + (await readReportExcerpts([], 'r')).size).toBe(0);
+    expect(db.log).toHaveLength(0);
+  });
+  it('never leaves half of a character', () => {
+    expect(excerptOf(`${'x'.repeat(EXCERPT_LENGTH - 2)}\u{1F600}yy`)).toBe(`${'x'.repeat(EXCERPT_LENGTH - 2)}…`);
+    expect(excerptOf('x'.repeat(EXCERPT_LENGTH))).toHaveLength(EXCERPT_LENGTH);
+  });
+});
+
+it('shows today only the questions that use the daily limit', async () => {
+  await listPermissions();
+  expect(db.log.at(-1)?.text).toMatch(/r\.created_at >= .+ AND NOT \(route = 'none' AND COALESCE\(result, ''\) <> 'not-connected'\)\) AS today/);
 });
 
 describe('a topic that only the permission of the pair opens', () => {

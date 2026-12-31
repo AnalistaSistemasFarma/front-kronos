@@ -195,7 +195,7 @@ describe('noticesOf and markSeen', () => {
   const chatReadings = () => db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_report_reading') && q.input.kind === 'chat').map((q) => q.input);
   it('records the reading before the text comes out, and no text comes out without it', async () => {
     await noticesOf(READER, [40], settings());
-    expect(chatReadings()).toEqual([{ ids: '[12]', reader: 'reader', kind: 'chat' }]);
+    expect(chatReadings()).toEqual([{ ids: '[12]', reader: 'reader', kind: 'chat', once: true }]);
     script('n.id_message AS idMessage', [row({ text: null })]);
     await noticesOf(READER, [40], settings());
     expect(chatReadings()).toHaveLength(1);

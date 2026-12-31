@@ -31,20 +31,26 @@
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tabs button {
-  flex: 1;
+  /* Each tab is never narrower than its own word and margin. When the font is too wide for the screen, the line moves sideways. */
+  flex: 1 0 auto;
+  white-space: nowrap;
+  outline-offset: -2px;
   min-height: 44px;
+  padding: 0 8px;
   border-radius: 12px;
   color: var(--talk-muted);
   font-weight: 600;
   text-align: center;
 }
 
-@media (max-width: 359px) {
+@media (max-width: 389px) {
   .tabs button {
     font-size: 0.875rem;
   }
@@ -178,6 +184,29 @@
   padding-top: 2px;
   font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
+}
+
+.about {
+  color: var(--talk-muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* A row with the text of the question or the report: two lines for it and one for the answer. */
+.withText {
+  align-items: flex-start;
+}
+
+.withText :is(.name, .sub) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.withText .sub {
+  -webkit-line-clamp: 1;
 }
 
 .sub [data-tone] {

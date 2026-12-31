@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
 import { authorizedBy, clock, dateLabel, duration, exchangeReason, fullMoment, toldText, type Exchange } from '../../../lib/agent-talks/view';
@@ -9,28 +9,49 @@ import css from './talks.module.css';
 
 type Texts = { question?: string | null; answer?: string | null; text?: string | null; textUntil: string };
 
-/** One question or one report. The texts load only when a reader asks for them, because each reading is recorded. */
-export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds }: { exchange: Exchange; canRead: boolean; timeoutSeconds: number }) {
+/**
+ * One question or one report. Each reading of the texts is recorded, and it marks a report as seen: they load only when
+ * the person chose this row (`chosen`) or uses the button, never for the item that a computer opens itself.
+ */
+export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds, chosen, onChosen }: {
+  exchange: Exchange; canRead: boolean; timeoutSeconds: number; chosen: boolean;
+  /** The choice was used. The same item can open itself later, and that is not a new choice. */
+  onChosen: () => void;
+}) {
   const [texts, setTexts] = useState<Texts | null>(null);
   const [state, setState] = useState<'idle' | 'loading' | string>('idle');
+  const { id } = e;
   const report = e.kind === 'report';
   const reason = exchangeReason(e, timeoutSeconds);
-  const load = async () => {
+  const hasText = canRead && (!report || e.status === 'received');
+  const opened = useRef(false);
+  const load = useCallback(async () => {
+    opened.current = true;
     setState('loading');
-    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: report ? 'report-text' : 'texts', id: e.id }) }).catch(() => null);
+    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: report ? 'report-text' : 'texts', id }) }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as (Texts & { error?: string }) | null;
     if (!res?.ok || !body) return setState(body?.error || 'No se pudo cargar el texto. Intente de nuevo.');
     setTexts(body);
     setState('idle');
-  };
+  }, [id, report]);
+  // One choice is one record, also when React runs the effect two times in development.
+  useEffect(() => {
+    if (!chosen) return;
+    onChosen();
+    if (hasText && !opened.current) void load();
+  }, [chosen, onChosen, hasText, load]);
   const none = <span style={{ color: 'var(--talk-muted)' }}>No hay texto guardado.</span>;
 
-  const readButton = (
-    <UnstyledButton className={css.primary} disabled={state === 'loading'} onClick={load} data-testid='talks-read'>
-      {state === 'loading' ? 'Cargando…' : report ? 'Leer el reporte' : 'Leer pregunta y respuesta'}
-    </UnstyledButton>
+  const waiting = state === 'loading' ? <p className={css.sub} role='status'>Cargando…</p> : (
+    <>
+      {state !== 'idle' && <p className={css.error} role='alert'>{state}</p>}
+      <div className={css.foot}>
+        <UnstyledButton className={css.primary} onClick={load} data-testid='talks-read'>
+          {state !== 'idle' ? 'Intentar de nuevo' : report ? 'Leer el reporte' : 'Leer pregunta y respuesta'}
+        </UnstyledButton>
+      </div>
+    </>
   );
-  const failed = state !== 'idle' && state !== 'loading' && <p className={css.error} role='alert'>{state}</p>;
   const closed = `Usted no está en la lista de personas que pueden leer ${report ? 'el reporte' : 'la pregunta y la respuesta'}.`;
 
   if (e.kind === 'report') {
@@ -48,8 +69,7 @@ export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds }:
               </>
             ) : (
               <>
-                {failed}
-                <div className={css.foot}>{readButton}</div>
+                {waiting}
                 <p className={css.sub}>Su lectura quedará registrada.</p>
               </>
             )}
@@ -86,8 +106,7 @@ export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds }:
         </div>
       ) : (
         <>
-          {failed}
-          <div className={css.foot}>{readButton}</div>
+          {waiting}
           <p className={css.explain} style={{ marginTop: 8 }}>Su lectura quedará registrada.</p>
         </>
       )}

@@ -2,7 +2,7 @@ import 'server-only';
 import { sql } from '../mssqlPool';
 import { reportHash, type Report } from './reports';
 import type { TalkSettings } from './settings';
-import { inTransaction, iso, lockTalks, run, TalkError, TODAY, WORKING_FOR_OTHERS } from './store';
+import { EXCERPT_LENGTH, excerptOf, inTransaction, iso, lockTalks, run, TalkError, TODAY, WORKING_FOR_OTHERS, type Excerpt } from './store';
 
 /** Reports between agents: every read and write. A report never changes after it is stored; only its text ends. */
 
@@ -90,12 +90,12 @@ export async function readReports(idTo: number, reader: string, companies: strin
 }
 
 type Requests = Parameters<Parameters<typeof inTransaction>[0]>[0];
-/** `audit` is each opening. The other two are once for each person and report. The range lock stops a second row at the same time. */
-export async function recordReadings(request: Requests, ids: number[], person: string, kind: 'told' | 'chat' | 'audit'): Promise<void> {
-  await request().input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids)).input('reader', sql.NVarChar(191), person).input('kind', sql.VarChar(10), kind).query(`
+/** `audit` is each opening, or once for the texts of a list. The other two are once for each person and report. The range lock stops a second row at the same time. */
+export async function recordReadings(request: Requests, ids: number[], person: string, kind: 'told' | 'chat' | 'audit', once = kind !== 'audit'): Promise<void> {
+  await request().input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids)).input('reader', sql.NVarChar(191), person).input('kind', sql.VarChar(10), kind).input('once', sql.Bit, once).query(`
     INSERT INTO dbo.agent_talk_report_reading (id_report, id_reader, kind)
     SELECT r.id_report, @reader, @kind FROM dbo.agent_talk_report r WHERE r.id_report IN (SELECT CAST(value AS BIGINT) FROM OPENJSON(@ids))
-      AND (@kind = 'audit' OR NOT EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WITH (UPDLOCK, HOLDLOCK) WHERE x.id_report = r.id_report AND x.id_reader = @reader AND x.kind = @kind));`);
+      AND (@once = 0 OR NOT EXISTS (SELECT 1 FROM dbo.agent_talk_report_reading x WITH (UPDLOCK, HOLDLOCK) WHERE x.id_report = r.id_report AND x.id_reader = @reader AND x.kind = @kind));`);
 }
 
 export interface Listener {
@@ -155,6 +155,18 @@ export async function listReports(before: number | null, withSeen: boolean, take
       CROSS APPLY (SELECT COUNT(*) AS told, MIN(x.read_at) AS toldAt FROM dbo.agent_talk_report_reading x WHERE x.id_report = r.id_report AND x.kind = 'told') h
       WHERE @before IS NULL OR r.id_report < @before ORDER BY r.id_report DESC;`);
     return r.recordset.map((x) => ({ ...x, id: Number(x.id), urgent: Boolean(x.urgent) }));
+  });
+}
+
+/** The start of the texts of a page of the audit. One record for each reader and report, also when the list loads again. If it fails, no text comes out. */
+export async function readReportExcerpts(ids: number[], reader: string): Promise<Map<number, Excerpt>> {
+  if (ids.length === 0) return new Map();
+  return inTransaction(async (request) => {
+    const r = await request().input('ids', sql.NVarChar(sql.MAX), JSON.stringify(ids)).input('length', sql.Int, EXCERPT_LENGTH + 1).query<{ id: number | string; text: string }>(`
+      SELECT r.id_report AS id, LEFT(r.body, @length) AS text FROM dbo.agent_talk_report r WHERE r.id_report IN (SELECT CAST(value AS BIGINT) FROM OPENJSON(@ids)) AND ${HAS_TEXT};`);
+    const found = r.recordset.map((x) => ({ id: Number(x.id), text: x.text }));
+    if (found.length > 0) await recordReadings(request, found.map((x) => x.id), reader, 'audit', true);
+    return new Map(found.map((x) => [x.id, { text: excerptOf(x.text), answer: null }]));
   });
 }
 

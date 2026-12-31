@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
+  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeRow, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
   type Exchange, type TalkCardDto, type TalkPermission, type TalkQuestion, type TalkReport, type TalksData,
 } from '../view';
 
@@ -113,6 +113,15 @@ describe('questions and reports', () => {
     expect(list.map(exchangeTitle)).toEqual(['A preguntó a B', 'B reportó a A', 'A preguntó a B']);
     expect(exchangeNotes(list[1]).map((n) => n.text)).toEqual(['Reporte.', 'Urgente.', 'Casos']);
     expect(exchangeGroups(list, all, NOW).map((g) => g.title)).toEqual(['Hoy', 'Ayer', '28 de diciembre']);
+  });
+  it('puts the text first when the reader has it, and changes nothing when there is none', () => {
+    const label = (code: string) => `Empresa ${code}`;
+    const at = '2026-12-30T15:00:00Z';
+    const [asked, refused, told] = [timeline([question(2, at)], [], { questions: false, reports: false })[0], list[2], list[1]];
+    for (const e of [asked, refused, told]) expect(exchangeRow(e, label)).toEqual({ title: exchangeTitle(e), notes: exchangeNotes(e), about: null });
+    expect(exchangeRow({ ...asked, company: 'X', excerpt: { text: 'How many?', answer: 'Three.' } }, label)).toEqual({ title: 'How many?', notes: [{ text: 'Three.' }], about: `A → B. ${asked.topicLabel}. Empresa X` });
+    expect(exchangeRow({ ...refused, company: null, excerpt: { text: 'How many?', answer: null } }, label).notes).toEqual(exchangeNotes(refused).slice(0, -1));
+    expect(exchangeRow({ ...told, company: null, excerpt: { text: 'Three lots.', answer: null } }, label)).toEqual({ title: 'Three lots.', notes: [{ text: 'Reporte.' }, { text: 'Urgente.', tone: exchangeNotes(told)[1].tone }], about: 'B → A. Casos' });
   });
   it('filters by kind, result and pair', () => {
     const ids = (filter: object) => exchangeGroups(list, { ...all, ...filter }, NOW).flatMap((g) => g.items.map((e) => `${e.kind}${e.id}`));
