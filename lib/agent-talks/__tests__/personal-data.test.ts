@@ -81,6 +81,14 @@ describe('hasPersonalData: what belongs to a named person', () => {
     '| Nombre | Número | Área |\n|---|---|---|\n| Pedro Quintero | 79456123 | Compras |',
     'Pedro Quintero, paciente de oncología',
     'Pedro Quintero es paciente de la clínica',
+    'Evento de seguridad del paciente: Pedro Quintero sufrió una caída',
+    'Pedro Quintero, identificado con 20251215',
+    'Pedro Quintero 20451215',
+    '| Solicitante | Préstamo |\n|---|---|\n| Pedro Quintero | 4.200.000 |',
+    '| Asesor | Básico |\n|---|---|\n| Pedro Quintero | 4.200.000 |',
+    '| Responsable | Documento |\n|---|---|\n| Pedro Quintero | 79456123 |',
+    '| Orden | Empleado | Valor |\n|---|---|---|\n| 1 | Pedro Quintero | 4.200.000 |',
+    'Paciente**Pedro Quintero**',
     '| Empleado | Valor |\n|---|---|\n| Pedro Quintero | 4.200.000 |',
   ])('closes Markdown names, identity columns and patients named first: %j', (text) => {
     expect(hasPersonalData(text)).toBe(true);
@@ -96,6 +104,8 @@ describe('hasPersonalData: what belongs to a named person', () => {
     'Líder de seguridad del paciente: Luis Gómez',
     'Informe de Luis Gómez (20261230)',
     'Nota crédito de Luis Gómez 71345678',
+    'Responsable: Luis Gómez, pacientes atendidos: 45',
+    '| Aprobado por | Total |\n|---|---|\n| Luis Gómez | 4.500.000 |',
   ])('leaves business tables, safety roles and compact dates open: %j', (text) => {
     expect(hasPersonalData(text)).toBe(false);
   });
