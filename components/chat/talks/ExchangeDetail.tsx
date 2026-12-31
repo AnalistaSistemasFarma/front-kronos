@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
-import { authorizedBy, clock, dateLabel, duration, exchangeReason, fullMoment, toldText, type Exchange } from '../../../lib/agent-talks/view';
+import { allowedBy, clock, dateLabel, duration, exchangeReason, fullMoment, toldText, type Exchange, type TalkPermission } from '../../../lib/agent-talks/view';
 import { Facts } from './parts';
 import css from './talks.module.css';
 
@@ -13,8 +13,8 @@ type Texts = { question?: string | null; answer?: string | null; text?: string |
  * One question or one report. Each reading of the texts is recorded, and it marks a report as seen: they load only when
  * the person chose this row (`chosen`) or uses the button, never for the item that a computer opens itself.
  */
-export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds, openByDefault, chosen, onChosen }: {
-  exchange: Exchange; canRead: boolean; timeoutSeconds: number; openByDefault?: boolean; chosen: boolean;
+export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds, permissions, openByDefault, chosen, onChosen }: {
+  exchange: Exchange; canRead: boolean; timeoutSeconds: number; permissions: TalkPermission[]; openByDefault?: boolean; chosen: boolean;
   /** The choice was used. The same item can open itself later, and that is not a new choice. */
   onChosen: () => void;
 }) {
@@ -92,7 +92,7 @@ export default function ExchangeDetail({ exchange: e, canRead, timeoutSeconds, o
       <Facts rows={[
         ['En nombre de', e.person || 'Sin identificar'], ['Tema', e.topicLabel],
         e.company !== null && ['Empresa', companyLabel(e.company)],
-        authorizedBy(e) !== null && ['Autorizó', authorizedBy(e, openByDefault)],
+        allowedBy(e, permissions, openByDefault),
         ['Fecha', fullMoment(e.at)],
         e.seconds !== null && e.status === 'answered' && ['Duración', duration(e.seconds)],
       ]} />

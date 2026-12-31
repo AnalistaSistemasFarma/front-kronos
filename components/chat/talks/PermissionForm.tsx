@@ -3,7 +3,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
-import { MAX_PER_DAY, companiesText, dateField, formOf, lastDate, readForm, type FormErrors, type PermissionChange, type PermissionForm as Form, type TalkPermission, type TalksData } from '../../../lib/agent-talks/view';
+import { MAX_PER_DAY, companiesText, dateField, formOf, formTopics, lastDate, readForm, type FormErrors, type PermissionChange, type PermissionForm as Form, type TalkPermission, type TalksData } from '../../../lib/agent-talks/view';
 import { Switch } from './parts';
 import css from './talks.module.css';
 
@@ -35,8 +35,7 @@ export default function PermissionForm({ data, edited, start, busy, onCancel, on
     setForm((f) => ({ ...f, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !(key in patch))));
   };
-  // "All topics" does not include the ones that need their own permission.
-  const shown = data.topics.filter((t) => !form.allTopics || t.explicit);
+  const shown = formTopics(form, data.topics, data.openByDefault);
   const needsCompany = !form.allTopics && form.topics.some((id) => data.topics.find((t) => t.id === id)?.byCompany);
   const agents = (list: TalksData['agents']) => list.map((a) => <option key={a.code} value={a.code}>{a.name}</option>);
 
@@ -85,6 +84,7 @@ export default function PermissionForm({ data, edited, start, busy, onCancel, on
             </li>
           ))}
         </ul>
+        {data.openByDefault && form.allTopics && !form.until && form.topics.length === 0 && <p className={css.explain}>Sin una fecha de vencimiento, incluye también los temas que necesitan permiso propio.</p>}
         {errors.topics && <p className={css.error}>{errors.topics}</p>}
       </fieldset>
       {needsCompany && (

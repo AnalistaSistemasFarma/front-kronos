@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, defaultChange, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeRow, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
+  addPage, agentsWithout, allowedBy, authorizedBy, cardsFor, changeOf, companiesText, deadline, defaultChange, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeRow, exchangeTitle, flipped, formOf, formTopics, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
   type Exchange, type TalkCardDto, type TalkPermission, type TalkQuestion, type TalkReport, type TalksData,
 } from '../view';
 
@@ -175,6 +175,31 @@ describe('questions and reports', () => {
     // The agent that answers reports its own limit. An asker over its limit never gets a question stored.
     expect(exchangeReason(late({ status: 'refused', result: 'limit' }), 180)).toBe('B llegó a su límite de hoy.');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
+  });
+  it('says who authorized an answer only when a person did', () => {
+    const asked = question(1, '2026-12-30T15:00:00Z');
+    const before = '2026-12-29T15:00:00Z';
+    const after = '2026-12-30T15:30:00Z';
+    const wide = { allTopics: true, topics: [], endsAt: null, maxPerDay: 1000 };
+    const either = 'Un permiso de esta página o la regla abierta por defecto';
+    expect(allowedBy({ ...asked, decision: 'once', decidedBy: 'Op' }, [], true)).toEqual(['Autorizó', 'Op. Responder esta vez']);
+    expect(allowedBy(asked, [], true)).toEqual(['Permiso', 'Abierto por defecto']);
+    expect(allowedBy(asked, [permission({ to: 'c' }), closed], true)).toEqual(['Permiso', 'Abierto por defecto']);
+    expect(allowedBy(asked, [permission({ ...wide, changedAt: before })], true)).toEqual(['Permiso', 'Abierto por defecto']);
+    expect(allowedBy(asked, [permission({ changedAt: before })], true)).toEqual(['Permiso', 'Un permiso de esta página']);
+    expect(allowedBy(asked, [permission({ changedAt: after })], true)).toEqual(['Permiso', either]);
+    expect(allowedBy(asked, [permission({ changedAt: before })])).toEqual(['Permiso', 'Un permiso de esta página']);
+    expect(allowedBy(asked, [])).toEqual(['Permiso', either]);
+    expect(allowedBy({ ...asked, route: 'none' }, [], true)).toBeNull();
+  });
+  it('the form does not show as closed a topic that is open', () => {
+    const catalog = [...topics, { id: 'notes', label: 'Notas', byCompany: false, explicit: true }];
+    const ids = (form: object, openByDefault: boolean) => formTopics({ ...formOf(null, catalog, NOW), ...form }, catalog, openByDefault).map((t) => t.id);
+    expect(ids({ allTopics: true, until: '' }, true)).toEqual([]);
+    expect(ids({ allTopics: true, until: '', topics: ['notes'] }, true)).toEqual(['notes']);
+    expect(ids({ allTopics: true, until: '2027-01-20' }, true)).toEqual(['notes']);
+    expect(ids({ allTopics: true, until: '' }, false)).toEqual(['notes']);
+    expect(ids({ allTopics: false, until: '' }, true)).toEqual(['sales', 'stock', 'cases', 'notes']);
   });
   it('shows a card only in the chat of the agent that must answer', () => {
     const card = { id: 1, to: 'B' } as TalkCardDto;

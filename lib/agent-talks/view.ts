@@ -174,6 +174,14 @@ export function flipped(p: TalkPermission, now: Date, catalog: TalkTopic[] = [],
 
 /** 'all', the code of a company, 'keep' (what each topic has today) or '' (not chosen). */
 export interface PermissionForm { from: string; to: string; allTopics: boolean; topics: string[]; company: string; perDay: string; until: string }
+/**
+ * The topics that the form shows. "All topics" does not include the ones that need their own permission, except without an end date when
+ * everything is open by default: the server answers them too, so a switch that is off would not be true.
+ */
+export function formTopics(form: PermissionForm, catalog: TalkTopic[], openByDefault = false): TalkTopic[] {
+  if (!form.allTopics) return catalog;
+  return catalog.filter((t) => t.explicit && (!openByDefault || form.until !== '' || form.topics.includes(t.id)));
+}
 export type FormErrors = Partial<Record<keyof PermissionForm, string>>;
 
 export const dateField = (d: Date) => dayKey(d);
@@ -333,9 +341,24 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
 }
 
 const CHOICES: Record<string, string> = { once: 'Responder esta vez', always: 'Permitir siempre este tema', no: 'No compartir' };
-export function authorizedBy(q: TalkQuestion, openByDefault = false): string | null {
+/** The person who decided. */
+export function authorizedBy(q: TalkQuestion): string | null {
   if (q.decision && CHOICES[q.decision]) return [q.decidedBy, CHOICES[q.decision], q.decidedAt && fullMoment(q.decidedAt)].filter(Boolean).join('. ');
-  return q.route === 'direct' ? (openByDefault ? 'Un permiso de esta página o la regla abierta por defecto' : 'Un permiso de esta página') : null;
+  return null;
+}
+
+/**
+ * Why this agent could answer: a label and its text. Nobody authorizes an answer that is open by default, so it does not name anyone.
+ * The stored permissions are never deleted: a pair without one had what is open by default. One that changed later does not say what it had then.
+ */
+export function allowedBy(q: TalkQuestion, permissions: TalkPermission[], openByDefault = false): [string, string] | null {
+  const person = authorizedBy(q);
+  if (person) return ['Autorizó', person];
+  if (q.route !== 'direct') return null;
+  const stored = permissions.find((p) => p.from === q.from && p.to === q.to);
+  const same = !stored || (isWide(stored) && stored.maxPerDay === defaultPerDay(true));
+  if (stored ? stored.changedAt > q.at : !openByDefault) return ['Permiso', 'Un permiso de esta página o la regla abierta por defecto'];
+  return ['Permiso', openByDefault && same ? 'Abierto por defecto' : 'Un permiso de esta página'];
 }
 
 /** The first notice counts. Its hour alone is enough on the same day. */
