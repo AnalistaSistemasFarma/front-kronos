@@ -165,7 +165,7 @@ describe('authorizeRequestAction', () => {
 
   it('loads the roles of the session person, whatever id the client sends', async () => {
     const r = await authorizeRequestAction(pool, { requestId: 5, action: note, claimedUserId: 'u9' });
-    expect(r).toEqual({ ok: true, userId: 'u1' });
+    expect(r).toEqual({ ok: true, userId: 'u1', processCategoryId: 10 });
     expect(m.input).toHaveBeenCalledWith('userId', 'NVARCHAR', 'u1');
     expect(m.input.mock.calls.flat()).not.toContain('u9');
   });

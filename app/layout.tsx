@@ -3,12 +3,14 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from './api/auth/[...nextauth]/route';
 import './globals.css';
 import '@mantine/core/styles.css';
+import './typography.css';
 import { Providers } from '../components/providers';
 import { ThemeInitScript } from '../components/theme/ThemeInitScript';
 import { BrandScript } from '../components/theme/BrandScript';
 import { brandColor } from '../lib/brand/colors';
 import { instanceBrand } from '../lib/brand/config';
 import { FONT_FACE_VARIABLES } from '../lib/theme/fontFaces';
+import { googlePaint } from '../lib/theme/fontCatalog';
 import AppToaster from '../components/ui/AppToaster';
 import ServiceWorkerRegistrar from '../components/ServiceWorkerRegistrar';
 import UpdateRecovery from '../components/errors/UpdateRecovery';
@@ -87,7 +89,7 @@ export default async function RootLayout({
     <html lang='es' className={FONT_FACE_VARIABLES} suppressHydrationWarning>
       <head>
         <BrandScript />
-        <ThemeInitScript />
+        <ThemeInitScript fontPaint={googlePaint(session?.user?.uiFont ?? '')} />
       </head>
       <body
         className='antialiased min-h-screen'

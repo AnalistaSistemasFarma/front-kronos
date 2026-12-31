@@ -12,13 +12,16 @@ export interface Topic {
   /** Record types of SAP. The agent that answers can open only these. */
   entities?: string[];
   byCompany: boolean;
+  /** Only a permission of one pair that names it, with an end, lets it pass. "All topics" never does. */
+  explicit: boolean;
 }
 
 /** Topics point to functions of the shared catalog. They never add a function. */
 export const TOPICS: readonly Topic[] = source.topics.map((topic) => {
   const fn = catalog.functions.find((f) => f.id === topic.function) as { by_company?: boolean } | undefined;
-  return { ...topic, byCompany: Boolean(fn?.by_company) };
+  return { ...topic, byCompany: Boolean(fn?.by_company), explicit: (topic as { explicit?: boolean }).explicit === true };
 });
+export const isExplicit = (id: string): boolean => TOPICS.some((t) => t.id === id && t.explicit);
 /** Every topic at once. Only a permission for all topics can use it. */
 export const ANY_TOPIC = 'any';
 export const topicLabel = (id: string): string => (id === ANY_TOPIC ? 'Todos los temas' : TOPICS.find((t) => t.id === id)?.label ?? 'Tema no permitido');
@@ -27,8 +30,6 @@ export const CLOSED_TOPICS = CLOSED_AREAS;
 export const MAX_QUESTION = 4000;
 export const MAX_ANSWER = 12000;
 export const MAX_PER_MESSAGE = 3;
-export const MAX_QUESTIONS_PER_CARD = 10;
-export const MAX_OPEN_CARDS = 20;
 export const DEFAULT_PER_DAY = 20;
 export const MAX_PER_DAY = 1000;
 export const MAX_DAYS = 366;
@@ -50,35 +51,34 @@ export interface Permission {
   endsAt: string | null;
 }
 
-/**
- * What happens to a pair that no administrator has configured. 'card': the operator of the agent that answers decides.
- * 'blocked': refused without a card. This is the only place to change it.
- */
-export const UNCONFIGURED_PAIR: 'card' | 'blocked' = 'card';
-
-export type Route = 'direct' | 'card' | 'blocked' | 'topic';
+/** Every value except 'direct' is a refusal, and it is also the stored result. */
+export type Route = 'direct' | 'topic-missing' | 'company-missing' | 'blocked' | 'topic';
 
 const live = (p: Permission | null, now: Date): p is Permission => p !== null && !p.blocked && (p.endsAt === null || new Date(p.endsAt) > now);
 
 function allows(p: Permission, topic: string, company: string | null): boolean {
+  if (isExplicit(topic)) return p.idTo !== null && p.endsAt !== null && p.topics.some((g) => g.topic === topic);
   if (p.allTopics) return true;
   return p.topics.some((g) => g.topic === topic && (g.companies === null || (company !== null && g.companies.includes(company))));
 }
 
 /**
- * The approval card appears only when the agent that asks has no permission. A block wins over everything. `topic`: nobody can
- * authorize it, so there is no card.
+ * Closed by default: only the permission of an administrator opens a question. A block wins over everything. With a live permission the
+ * refusal says what is missing, the topic or the company of that topic. `topic`: the topic does not exist or is never for all at once.
  */
 export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): Route {
   if (pair?.blocked || general?.blocked) return 'blocked';
   if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';
+  if (known.explicit) return live(pair, now) && allows(pair, topic, company) ? 'direct' : 'blocked';
   if ((live(general, now) && allows(general, topic, company)) || (live(pair, now) && allows(pair, topic, company))) return 'direct';
-  return pair === null ? UNCONFIGURED_PAIR : 'card';
+  const open = [general, pair].filter((p): p is Permission => live(p, now));
+  if (open.length === 0) return 'blocked';
+  return open.some((p) => p.topics.some((g) => g.topic === topic)) ? 'company-missing' : 'topic-missing';
 }
 
-/** Whether an administrator let this agent ask that one about something. A pair that would only get a card does not count. */
+/** Whether an administrator let this agent ask that one about something. A pair without topics does not count. */
 export function mayAsk(permissions: Permission[], idTo: number, now: Date): boolean {
   const own = permissions.filter((p) => p.idTo === null || p.idTo === idTo);
   return !own.some((p) => p.blocked) && own.some((p) => live(p, now) && (p.allTopics || p.topics.length > 0));
@@ -144,15 +144,16 @@ export const cardHash = (idCard: number, questions: Array<{ id: number; hash: st
 export type Choice = 'once' | 'always' | 'no';
 export const isChoice = (value: unknown): value is Choice => value === 'once' || value === 'always' || value === 'no';
 
-/** "Always" adds one topic for one company. An ended permission starts again with only this topic: its old topics do not return. */
-export function withTopic(pair: Permission | null, topic: string, company: string | null, now: Date): Omit<Permission, 'idTo'> {
-  const base = live(pair, now) ? pair : null;
-  const grants = base?.topics ?? [];
-  const old = grants.find((g) => g.topic === topic);
+/** Only an administrator opens or renews a pair. So "always" needs a live permission of the pair, and the general permission is not enough. */
+export const canAlways = (pair: Permission | null, now: Date): pair is Permission => live(pair, now);
+
+/** "Always" adds one topic for one company to a live permission. It does not change its end or its daily limit. */
+export function withTopic(pair: Permission, topic: string, company: string | null): Omit<Permission, 'idTo'> {
+  const old = pair.topics.find((g) => g.topic === topic);
   const companies = old?.companies === null || company === null ? null : [...new Set([...(old?.companies ?? []), company])];
   return {
-    blocked: false, allTopics: base?.allTopics ?? false, topics: [...grants.filter((g) => g.topic !== topic), { topic, companies }],
-    maxPerDay: base?.maxPerDay ?? DEFAULT_PER_DAY, endsAt: base ? base.endsAt : new Date(now.getTime() + 365 * 86_400_000).toISOString(),
+    blocked: false, allTopics: pair.allTopics, topics: [...pair.topics.filter((g) => g.topic !== topic), { topic, companies }],
+    maxPerDay: pair.maxPerDay, endsAt: pair.endsAt,
   };
 }
 
@@ -179,6 +180,7 @@ export function validatePermission(body: Record<string, unknown>, agents: string
     const grant = (raw ?? {}) as Record<string, unknown>;
     const topic = TOPICS.find((t) => t.id === grant.topic);
     if (!topic || topics.some((g) => g.topic === topic.id)) return { error: 'Ese tema no existe o está repetido.' };
+    if (topic.explicit && to === null) return { error: `${topic.label}: ese tema se permite agente por agente.` };
     const chosen = grant.companies === null ? null : Array.isArray(grant.companies) ? [...new Set(grant.companies.map(String))] : [];
     if (topic.byCompany && chosen !== null && (chosen.length === 0 || chosen.some((c) => !companies.includes(c)))) return { error: 'Escoja una empresa válida para cada tema.' };
     topics.push({ topic: topic.id, companies: topic.byCompany ? chosen : null });

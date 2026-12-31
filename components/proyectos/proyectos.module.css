@@ -665,6 +665,7 @@
 }
 
 .medidorPorcentaje {
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 

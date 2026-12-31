@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { forgetSessionUser } from '../../../lib/auth/sessionUserCache';
 import { AVATAR_URL_PREFIX } from '../../../lib/avatar/urls';
 import { prisma } from '../../../lib/prisma';
-import { isValidFontKey } from '../../../lib/theme/fonts';
+import { isAllowedFontKey } from '../../../lib/theme/fontCatalog';
 import { isValidPaletteKey } from '../../../lib/theme/palettes';
 import { authOptions } from '../auth/[...nextauth]/route';
 
@@ -70,7 +70,7 @@ export async function PUT(request: NextRequest) {
 
     // Se valida contra el CATÁLOGO: la clave que llegue de aquí termina
     // redefiniendo --font-sans en :root, así que no puede ser texto libre.
-    if (uiFontRaw !== null && !isValidFontKey(uiFontRaw)) {
+    if (uiFontRaw !== null && !isAllowedFontKey(uiFontRaw)) {
       return NextResponse.json({ error: 'Invalid UI font' }, { status: 400 });
     }
 

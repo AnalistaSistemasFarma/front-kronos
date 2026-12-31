@@ -21,82 +21,68 @@ vi.mock('../../mssqlPool', () => {
   };
 });
 
-const push = vi.hoisted(() => ({ card: vi.fn() }));
-vi.mock('../notify-card', () => ({ notifyCard: push.card }));
 
 import { cardHash, questionHash } from '../rules';
 import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { acknowledgeQuestion, agentsFor, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
+import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, cardHours: 24, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
+const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], generalAgents: ['asker'], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
 const input = { ask, from: 1, to: 2, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal: null as string | null };
 const NOW = '2030-01-10T12:00:00.000Z';
 const row = (extra: object = {}) => ({ now: NOW, from_code: 'asker', id_to: 2, is_blocked: false, all_topics: false, topics_json: '[]', max_per_day: 5, ends_at: null, ...extra });
 const script = (part: string, ...sets: unknown[][]) => db.scripts.unshift([part, sets]);
 const inserted = () => db.log.find((q) => q.text.includes('INSERT INTO dbo.agent_talk_request'))?.input;
-const cardMade = () => db.log.some((q) => q.text.includes('INSERT INTO dbo.agent_talk_card'));
+const cardMade = () => db.log.some((q) => q.text.includes('dbo.agent_talk_card ('));
 
 beforeEach(() => {
-  push.card.mockReset();
   db.scripts = []; db.log = []; db.commits = 0; db.rollbacks = 0; db.affected = () => 1;
   script('OBJECT_ID', [{ id: 1 }]);
   script('sp_getapplock', [{ held: 0 }]);
-  script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: null, id_to: null })]);
+  // A live pair with no topic: every topic is missing.
+  script('LEFT JOIN dbo.agent_talk_permission', [row()]);
   script('AS agent, COALESCE', [{ agent: 0, pair: 0, message: 0 }]);
   script('AS working', [{ working: 0 }]);
   script('AS connected', [{ connected: 1 }]);
-  script('FROM dbo.agent_profile p JOIN', [{ id: 'op', email: 'op@example.com' }]);
-  script('SELECT c.id_card AS id', [], [{ total: 0 }]);
-  script('INSERT INTO dbo.agent_talk_card', [{ id: '30' }]);
   script('INSERT INTO dbo.agent_talk_request', [{ id: '7', status: 'pending', result: null, answer: null }]);
 });
 
 describe('createQuestion', () => {
-  it('waits for the operator when there is no permission', async () => {
+  it.each([
+    ['the topic', '[]', 'topic-missing'],
+    ['the company', '[{"topic":"sales","companies":["GSS"]}]', 'company-missing'],
+  ])('refuses at once, without a card, and says that %s is missing', async (_name, topics, result) => {
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: topics })]);
+    // Also when the other agent is away: the permission is the first reason.
+    script('AS connected', [{ connected: 0 }]);
     await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'waiting', route: 'card', card: 30, result: null });
+    expect(inserted()).toMatchObject({ status: 'refused', route: 'none', result });
+    expect(cardMade()).toBe(false);
     expect(db.commits).toBe(1);
   });
   it('goes directly with a general permission, without a card', async () => {
     script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true })]);
     await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'pending', route: 'direct', card: null });
+    expect(inserted()).toMatchObject({ status: 'pending', route: 'direct' });
     expect(cardMade()).toBe(false);
   });
   it.each([
     ['a blocked pair', [row({ is_blocked: true })], null, 'blocked'],
+    ['a pair without permission', [row({ topics_json: null, id_to: null })], null, 'blocked'],
+    ['an ended permission', [row({ topics_json: '[{"topic":"sales","companies":null}]', ends_at: '2030-01-09T00:00:00.000Z' })], null, 'blocked'],
     ['personal data with every permission', [row({ id_to: null, all_topics: true })], 'personal-data', 'personal-data'],
   ])('refuses %s without a card', async (_name, rows, refusal, result) => {
     script('LEFT JOIN dbo.agent_talk_permission', rows);
     await createQuestion({ ...input, refusal }, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'refused', result, card: null, question: result === 'personal-data' ? null : ask.question });
+    expect(inserted()).toMatchObject({ status: 'refused', result, question: result === 'personal-data' ? null : ask.question });
     expect(cardMade()).toBe(false);
   });
-  it('refuses when no active person answers for the agent', async () => {
-    script('FROM dbo.agent_profile p JOIN', []);
-    await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'refused', result: 'no-operator', route: 'none', card: null });
-    expect(push.card).not.toHaveBeenCalled();
-  });
-  it('says at once that an agent is not connected, without a card', async () => {
+  it('says at once that an agent is not connected', async () => {
     script('AS connected', [{ connected: 0 }]);
-    await createQuestion(input, SETTINGS);
     script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true })]);
     await createQuestion(input, SETTINGS);
-    const rows = db.log.filter((q) => q.text.includes('INSERT INTO dbo.agent_talk_request')).map((q) => q.input);
-    expect(rows).toHaveLength(2);
-    for (const values of rows) expect(values).toMatchObject({ status: 'refused', result: 'not-connected', route: 'none', card: null });
-    expect(cardMade()).toBe(false);
-  });
-  it('tells the operator once for each new card, after the commit', async () => {
-    push.card.mockImplementation(async () => expect(db.commits).toBe(1));
-    await createQuestion(input, SETTINGS);
-    expect(push.card.mock.calls).toEqual([['op@example.com', 2]]);
-    script('SELECT c.id_card AS id', [{ id: '12', questions: 3 }], [{ total: 1 }]);
-    await createQuestion(input, SETTINGS);
-    expect(push.card).toHaveBeenCalledTimes(1);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'not-connected', route: 'none' });
   });
   it('lets a general permission consult several agents for one message', async () => {
     script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true, max_per_day: 200 })]);
@@ -107,14 +93,6 @@ describe('createQuestion', () => {
     await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
     script('AS agent, COALESCE', [{ agent: 200, pair: 1, message: 0 }]);
     await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
-  });
-  it('joins the open card, up to its limit', async () => {
-    script('SELECT c.id_card AS id', [{ id: '12', questions: 3 }], [{ total: 1 }]);
-    await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ card: 12 });
-    script('SELECT c.id_card AS id', [{ id: '12', questions: 10 }], [{ total: 1 }]);
-    await expect(createQuestion(input, SETTINGS)).rejects.toMatchObject({ status: 429 });
-    expect(db.rollbacks).toBe(1);
   });
   it('gives the same row for the same key, and refuses the key with another question', async () => {
     script('r.request_key = @key', [{ id: '7', status: 'answered', result: null, answer: 'Three.', hash: questionHash(ask) }]);
@@ -132,7 +110,7 @@ describe('the fences of createQuestion', () => {
   it('ignores a general permission of an agent outside the setting, and keeps a general block', async () => {
     script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, all_topics: true, from_code: 'nobody' })]);
     await createQuestion(input, SETTINGS);
-    expect(inserted()).toMatchObject({ status: 'waiting', route: 'card' });
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked' });
     script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, is_blocked: true, from_code: 'nobody' })]);
     db.log = [];
     await createQuestion(input, SETTINGS);
@@ -185,7 +163,7 @@ describe('the end of the texts', () => {
   });
   it('deletes the question at once when the answer has personal data', async () => {
     script('AS found FROM', [{ found: 1 }]);
-    await finishQuestion(2, 7, 't', { refused: 'personal-data' });
+    await finishQuestion(2, 7, 't', { refused: 'personal-data' }, SETTINGS);
     expect(db.log.at(-1)?.text).toContain("question = CASE WHEN @result = 'personal-data' THEN NULL");
   });
 });
@@ -218,6 +196,23 @@ describe('decideCard', () => {
     expect(JSON.parse(String(written()?.topics))).toEqual([{ topic: 'sales', companies: ['RYAN'] }]);
     expect(written()).toMatchObject({ all: false, card: 30 });
   });
+  it.each([
+    ['no permission of the pair', []],
+    ['an ended permission of the pair', [row({ ends_at: '2030-01-09T00:00:00.000Z' })]],
+  ])('always does not open or renew a pair: a general permission and %s', async (_name, pair) => {
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ id_to: null, topics_json: '[{"topic":"inventory","companies":null}]', ends_at: '2030-01-11T00:00:00.000Z' }), ...pair]);
+    await expect(decideCard('op@example.com', 30, hash, 'always', SETTINGS)).rejects.toMatchObject({ status: 409 });
+    expect(written()).toBeUndefined();
+    expect(decided()).toBeUndefined();
+    await decideCard('op@example.com', 30, hash, 'once', SETTINGS);
+    expect(decided()).toMatchObject({ choice: 'once' });
+    expect(written()).toBeUndefined();
+  });
+  it.each([[1, true], [0, false]])('the card says if the pair is open: %s', async (open, canAlways) => {
+    script('AS canAlways', [{ id: '30', from: 'asker', fromName: 'A', to: 'other', toName: 'O', topic: 'sales', company: null, expiresAt: NOW, canAlways: open }]);
+    expect(await cardsOf('op@example.com')).toMatchObject([{ id: 30, canAlways }]);
+    expect(db.log.find((q) => q.text.includes('AS canAlways'))?.text).toMatch(/a\.id_from = c\.id_from AND a\.id_to = c\.id_to AND a\.is_blocked = 0/);
+  });
   it('keeps an authorized question until the end of its card', async () => {
     await decideCard('op@example.com', 30, hash, 'once', SETTINGS);
     expect(db.log.at(-1)?.text).toContain('IIF(expires_at > DATEADD(SECOND, @timeout, SYSUTCDATETIME()), expires_at,');
@@ -233,6 +228,11 @@ describe('decideCard', () => {
     expect(decided()).toBeUndefined();
   });
   it('does not win over a block or over a protected agent, but "no" always works', async () => {
+    for (const rows of [[row({ ends_at: '2030-01-09T00:00:00.000Z' })], [row({ topics_json: null, id_to: null })]]) {
+      script('LEFT JOIN dbo.agent_talk_permission', rows);
+      await expect(decideCard('op@example.com', 30, hash, 'always', SETTINGS)).rejects.toMatchObject({ status: 409 });
+    }
+    script('LEFT JOIN dbo.agent_talk_permission', [row()]);
     script('AS to_code', [{ ...card, to_code: 'Boss' }]);
     await expect(decideCard('op@example.com', 30, hash, 'always', SETTINGS)).rejects.toMatchObject({ status: 409 });
     script('LEFT JOIN dbo.agent_talk_permission', [row({ is_blocked: true })]);
@@ -264,8 +264,10 @@ describe('claimQuestion', () => {
     script('WITH next AS', [{ ...taken, route: 'card' }]);
     script('LEFT JOIN dbo.agent_talk_permission', [row()]);
     expect(await claimQuestion(2, SETTINGS)).not.toBeNull();
-    script('LEFT JOIN dbo.agent_talk_permission', [row({ is_blocked: true })]);
-    expect(await claimQuestion(2, SETTINGS)).toBeNull();
+    for (const end of [{ is_blocked: true }, { ends_at: '2030-01-09T00:00:00.000Z' }, { topics_json: null, id_to: null }]) {
+      script('LEFT JOIN dbo.agent_talk_permission', [row(end)]);
+      expect(await claimQuestion(2, SETTINGS)).toBeNull();
+    }
   });
   it('gives the time to answer from the delivery, and again from the acknowledgement of an authorized question', async () => {
     await claimQuestion(2, SETTINGS);
@@ -291,6 +293,79 @@ it('records the reader before it returns the texts, in one transaction', async (
   expect(await readTexts(7, 'reader@example.com')).toMatchObject({ question: 'q' });
   expect(db.log.at(-1)?.input).toMatchObject({ id: 7, reader: 'reader@example.com' });
   expect(db.commits).toBe(1);
+});
+
+describe('a topic that only the permission of the pair opens', () => {
+  const END = '2030-02-01T00:00:00.000Z';
+  const notes = { ...ask, topic: 'work_notes', company: null };
+  const granted = (extra: object = {}) => row({ topics_json: '[{"topic":"work_notes","companies":null}]', ends_at: END, ...extra });
+  const everyone = row({ id_to: null, all_topics: true });
+  const CLOSED: Array<[string, unknown[]]> = [
+    ['no permission', [row({ topics_json: null, id_to: null })]],
+    ['only the general permission', [everyone]],
+    ['a permission for another topic', [everyone, row({ topics_json: '[{"topic":"sales","companies":null}]', ends_at: END })]],
+    ['an ended permission', [everyone, granted({ ends_at: '2030-01-09T00:00:00.000Z' })]],
+    ['a withdrawn permission', [everyone, row({ ends_at: END })]],
+    ['a blocked pair', [everyone, granted({ is_blocked: true })]],
+  ];
+  const finished = () => db.log.find((q) => q.text.includes('SET status = @status'))?.input;
+  const taken = { id: '7', token: 't', id_from: 1, id_person: 'u1', person_name: 'P', person_email: 'p@example.com', topic: 'work_notes', company: null, question: 'q', route: 'direct', at: NOW, expires_at: '2030-01-10T12:03:00.000Z' };
+  beforeEach(() => {
+    script('WITH next AS', [taken]);
+    script('SELECT f.code AS [from]', [{ from: 'asker', name: 'Asker', to: 'other', active: 1 }]);
+    script('AS found', [{ found: 1 }]);
+    script('id_from AS asker', [{ asker: 1, topic: 'work_notes', company: null, route: 'direct' }]);
+  });
+
+  it('goes directly, and the delivery says that the pair opened it', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [everyone, granted()]);
+    await createQuestion({ ...input, ask: notes }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'pending', route: 'direct' });
+    expect(await claimQuestion(2, SETTINGS)).toMatchObject({ route: 'pair', topic: 'work_notes', expiresAt: taken.expires_at });
+    await finishQuestion(2, 7, 't', { answer: 'A' }, SETTINGS);
+    expect(finished()).toMatchObject({ status: 'answered', answer: 'A' });
+  });
+  it('gives no more time than the permission', async () => {
+    script('LEFT JOIN dbo.agent_talk_permission', [granted({ ends_at: '2030-01-10T12:01:00.000Z' })]);
+    expect(await claimQuestion(2, SETTINGS)).toMatchObject({ expiresAt: '2030-01-10T12:01:00.000Z' });
+  });
+  it.each(CLOSED)('refuses the question, the delivery and the answer with %s', async (_name, rows) => {
+    script('LEFT JOIN dbo.agent_talk_permission', rows);
+    await createQuestion({ ...input, ask: notes }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked', route: 'none' });
+    expect(cardMade()).toBe(false);
+    expect(await claimQuestion(2, SETTINGS)).toBeNull();
+    db.log = [];
+    await finishQuestion(2, 7, 't', { answer: 'A' }, SETTINGS);
+    expect(finished()).toMatchObject({ status: 'refused', result: 'blocked', answer: null });
+  });
+  it('looks for the permission in the direction of the question', async () => {
+    await createQuestion({ ...input, ask: notes, from: 2, to: 1 }, SETTINGS);
+    const looked = db.log.find((q) => q.text.includes('LEFT JOIN dbo.agent_talk_permission'));
+    expect(looked?.input).toMatchObject({ from: 2, to: 1 });
+    expect(looked?.text).toContain('p.id_from = @from AND (p.id_to = @to OR p.id_to IS NULL)');
+    // The same row of the other direction is not the pair of this one.
+    script('LEFT JOIN dbo.agent_talk_permission', [granted()]);
+    db.log = [];
+    await createQuestion({ ...input, ask: { ...notes, key: 'ijklmnop' }, from: 2, to: 1 }, SETTINGS);
+    expect(inserted()).toMatchObject({ status: 'refused', result: 'blocked' });
+  });
+  it.each([
+    ['direct', '[{"topic":"sales","companies":null}]', 'answered'],
+    ['direct', '[]', 'refused'],
+    ['card', '[]', 'answered'],
+  ])('checks another topic with the rule of the delivery: %s with %s', async (route, topics, status) => {
+    script('id_from AS asker', [{ asker: 1, topic: 'sales', company: 'RYAN', route }]);
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ topics_json: topics })]);
+    await finishQuestion(2, 7, 't', { answer: 'A' }, SETTINGS);
+    expect(finished()).toMatchObject({ status });
+  });
+  it.each(['direct', 'card'])('gives no answer after the permission ended: %s', async (route) => {
+    script('id_from AS asker', [{ asker: 1, topic: 'sales', company: 'RYAN', route }]);
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ ends_at: '2030-01-09T00:00:00.000Z' })]);
+    await finishQuestion(2, 7, 't', { answer: 'A' }, SETTINGS);
+    expect(finished()).toMatchObject({ status: 'refused', result: 'blocked', answer: null });
+  });
 });
 
 describe('reports', () => {

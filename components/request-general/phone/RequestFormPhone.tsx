@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader, Modal, TextInput, Textarea, UnstyledButton } from '@mantine/core';
 import { IconAlertCircle, IconArrowLeft, IconCircle, IconCircleCheckFilled, IconHistory, IconX } from '@tabler/icons-react';
 import FileUpload, { type UploadedFile } from '../../ui/FileUpload';
-import { DESCRIPTION_MAX, SUBJECT_MAX, URL_MAX, formLabels, type FieldValue, type FieldValues, type FormErrors, type FormField, type RequestFormData, type RequiredFile } from '../../../lib/requests-general/requestForm';
+import { DESCRIPTION_MAX, SUBJECT_MAX, URL_MAX, formLabels, hasFormContent, type FieldValue, type FieldValues, type FormErrors, type FormField, type RequestFormData, type RequiredFile } from '../../../lib/requests-general/requestForm';
 import type { ProcessOption } from '../../../lib/requests-general/processSearch';
 import { TABLE_FIELD_TYPE } from '../../../lib/requests-general/tableField';
 import type { ProcessPreview, ProcessSuggestion } from '../../../lib/requests-general/requestMemory';
@@ -174,7 +174,8 @@ export default function RequestFormPhone({
       withCloseButton={false}
       padding={0}
       transitionProps={desktop ? undefined : { duration: 0 }}
-      closeOnClickOutside={false}
+      // A click outside closes the window only while nothing would be lost.
+      closeOnClickOutside={desktop && !hasFormContent(data, values, attachmentCount)}
       classNames={desktop ? { content: `${css.content} ${expand ? '' : css.desktopContent}`, body: css.modalBody } : { inner: css.inner, content: css.content, body: css.modalBody }}
       aria-label={created ? 'Solicitud creada' : 'Nueva solicitud'}
     >

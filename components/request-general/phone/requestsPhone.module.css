@@ -45,6 +45,7 @@
   height: 3rem;
   color: var(--app-text, var(--foreground));
   font-size: 0.875rem;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
   place-items: center;
@@ -149,6 +150,7 @@
 }
 
 .summaryRow b {
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 

@@ -148,7 +148,7 @@ describe('claim, ack and answer', () => {
     m.claim.mockResolvedValue(found);
     m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 2 }], retiredAgents: [], companies: COMPANIES });
     expect((await (await claim(request({}))).json()).question).toBeNull();
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' });
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' }, expect.anything());
   });
   it('never gives a question to a protected agent', async () => {
     m.agent.mockResolvedValue({ idAgent: 3, code: 'Boss', scope: 'channel' });
@@ -167,7 +167,7 @@ describe('claim, ack and answer', () => {
     ['an answer', { answer: 'Three orders.' }, { answer: 'Three orders.' }],
   ])('records %s', async (_name, body, outcome) => {
     await answer(request({ id: 7, token: 't', ...body }));
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome);
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome, expect.anything());
   });
 });
 

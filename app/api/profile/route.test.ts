@@ -37,4 +37,19 @@ describe('PUT /api/profile from the account form', () => {
       expect(data).toEqual({ name: 'Ana Maria', email: 'a@example.com' });
     });
   }
+
+  it.each([
+    ['google:Montserrat@500', 200],
+    ['sapsend', 200],
+    ['google:No Such Font', 400],
+    ['google:Lato@700', 400],
+  ])('checks the interface font %s', async (uiFont, status) => {
+    db.find.mockResolvedValue({ id: 'u-1', name: 'Ana', email: 'a@example.com', image: null });
+    const form = new FormData();
+    form.append('name', 'Ana');
+    form.append('email', 'a@example.com');
+    form.append('uiFont', uiFont);
+    const res = await PUT(new Request('http://localhost/api/profile', { method: 'PUT', body: form }) as never);
+    expect(res.status).toBe(status);
+  });
 });

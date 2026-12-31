@@ -161,6 +161,7 @@
 .time {
   align-self: flex-start;
   padding-top: 2px;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 
@@ -462,6 +463,7 @@
 .talk time {
   color: var(--talk-muted);
   font-size: 0.875rem;
+  font-family: var(--font-amount, inherit);
   font-variant-numeric: tabular-nums;
 }
 

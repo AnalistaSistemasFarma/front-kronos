@@ -66,11 +66,13 @@ vi.mock('../../../../lib/requests-general/returnedTasks.js', () => ({ closeOpenT
 vi.mock('../../../../lib/orion/internalTasks', () => ({ orionInternalTaskSql: () => '1 = 0' }));
 
 import { POST as taskPOST } from '../update-activities/route';
+import { ASKS_CELEBRATION } from '../../../../lib/ui/celebration';
 import { POST as fieldsPOST } from '../update-form-values/route';
 import { POST as flowNotePOST } from '../notes-workflow/route';
 import { POST as caseNotePOST } from '../../help-desk/notes/route';
 
-const post = (body: unknown) => new Request('http://x/api', { method: 'POST', body: JSON.stringify(body) });
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request('http://x/api', { method: 'POST', headers, body: JSON.stringify(body) });
 const written = (name: string) => m.inputs.filter(([n]) => n === name).map(([, v]) => v);
 let taskRow: Record<string, unknown>;
 
@@ -115,6 +117,41 @@ describe('POST update-activities', () => {
     Object.assign(taskRow, { id_status: 2 });
     expect((await taskPOST(post({ id: 8, id_status: 2 }))).status).toBe(409);
     expect(written('id_executor_final')).toEqual([]);
+  });
+});
+
+describe('POST update-activities: emojis', () => {
+  it.each([
+    ['a normal flow', [{ sgc_templates_only: false, has_signature: 0 }], 2, true],
+    ['a flow of the SGC', [{ sgc_templates_only: true, has_signature: 0 }], 2, false],
+    ['a flow with a signature', [{ sgc_templates_only: false, has_signature: 1 }], 2, false],
+    ['an unknown mark', [{ sgc_templates_only: null, has_signature: 0 }], 2, false],
+    ['no process', [], 2, false],
+    ['a rejection', [{ sgc_templates_only: false, has_signature: 0 }], 3, false],
+  ])('%s', async (_name, marks, status, expected) => {
+    taskRow.id_process_category = 12;
+    const base = m.query.getMockImplementation()!;
+    m.query.mockImplementation(async (text: string) => (/sgc_templates_only/.test(text) ? { recordset: marks } : base(text)));
+    const res = await taskPOST(post({ id: 8, id_status: status, resolution: 'ok' }, ASKS_CELEBRATION));
+    expect(res.status).toBe(200);
+    expect((await res.json()).celebrate).toBe(expected);
+    if (status === 2) expect(written('id_process')).toEqual([12]);
+  });
+
+  it.each([
+    ['a signature by its type', { type_authorization: 'FIRMA' }, ASKS_CELEBRATION],
+    ['a signature by its name', { task: 'Autorizar firma' }, ASKS_CELEBRATION],
+    ['a task about a signature', { task: 'Solicitud de Firma' }, ASKS_CELEBRATION],
+    ['a signature by its mark', { resolution: '[orionAuth] [orionFile:f-2]' }, ASKS_CELEBRATION],
+    ['a page that does not ask', {}, {}],
+  ])('does not read the mark for %s', async (_name, row, headers) => {
+    Object.assign(taskRow, { id_process_category: 12 }, row);
+    const base = m.query.getMockImplementation()!;
+    m.query.mockImplementation(async (text: string) => (/sgc_templates_only/.test(text) ? { recordset: [{ sgc_templates_only: false, has_signature: 0 }] } : base(text)));
+    const res = await taskPOST(post({ id: 8, id_status: 2, resolution: 'ok' }, headers));
+    expect(res.status).toBe(200);
+    expect((await res.json()).celebrate).toBe(false);
+    expect(m.query.mock.calls.some(([text]) => /sgc_templates_only/.test(text))).toBe(false);
   });
 });
 

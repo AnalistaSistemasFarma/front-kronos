@@ -1,10 +1,9 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  cardHash, generalFor, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, mayAsk, questionHash, routeOf, withTopic,
-  type Ask, type Choice, type Permission, type PermissionInput, type TopicGrant,
+  canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
+  type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
-import { notifyCard } from './notify-card';
 import { reportersFor, type TalkSettings } from './settings';
 
 /**
@@ -86,7 +85,7 @@ function topicsOf(json: string): TopicGrant[] {
 const toPermission = (r: PermissionRow): Permission =>
   ({ idTo: r.id_to, blocked: r.is_blocked, allTopics: r.all_topics, topics: topicsOf(r.topics_json), maxPerDay: r.max_per_day, endsAt: r.ends_at });
 
-async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: TalkSettings): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
+async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: Pick<TalkSettings, 'generalAgents'>): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
   const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string; from_code: string }>(`
     SELECT n.now, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS from_code, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
     FROM (SELECT ${iso('SYSUTCDATETIME()')} AS now) n
@@ -168,7 +167,7 @@ export async function activeAgents(): Promise<Array<AgentRef & { avatarUrl: stri
   return run(async (request) => (await request().query('SELECT id_agent AS id, code, display_name AS name, avatar_url AS avatarUrl, avatar_updated_at AS avatarAt FROM dbo.agent WHERE is_active = 1 ORDER BY display_name;')).recordset);
 }
 
-/** The active person that answers for the agent. Null: nobody can decide, so there is no card. */
+/** The active person that answers for the agent. */
 export const OPERATOR = `
   SELECT TOP (1) u.id, u.email FROM dbo.agent_profile p JOIN dbo.[user] u ON LOWER(u.email) = LOWER(LTRIM(RTRIM(p.owner_email))) AND u.isActive = 1
   WHERE p.id_agent = @to`;
@@ -208,8 +207,7 @@ async function isConnected(request: Request, idAgent: number): Promise<boolean> 
 /** Records one question and decides its way. The same key and the same question give the same row. */
 export async function createQuestion({ ask, from, to, person, refusal }: AskInput, settings: TalkSettings): Promise<TalkResult> {
   const hash = questionHash(ask);
-  let newCardFor: string | null = null;
-  const created = await inTransaction(async (request) => {
+  return inTransaction(async (request) => {
     await lockAsker(request, from);
     await closeExpired(request);
     const known = await request().input('from', sql.Int, from).input('key', sql.VarChar(64), ask.key)
@@ -238,66 +236,26 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
-    let status = 'pending';
-    let result = refusal;
-    let idCard: number | null = null;
-    if (route === 'blocked' || route === 'topic') result = route;
-    // It says so at once: nobody waits for the answer, or for a card, of an agent that does not read its questions.
-    if ((route === 'direct' || route === 'card') && !(await isConnected(request, to))) result = 'not-connected';
-    else if (route === 'card') {
-      const operator = await request().input('to', sql.Int, to).query<{ id: string; email: string }>(OPERATOR);
-      if (operator.recordset[0]) {
-        const card = await openCard(request, from, to, ask, settings.cardHours);
-        idCard = card.id;
-        if (card.isNew) newCardFor = operator.recordset[0].email;
-      } else result = 'no-operator';
-      status = 'waiting';
-    }
-    if (result) status = 'refused';
+    let result = refusal ?? (route === 'direct' ? null : route);
+    // It says so at once: nobody waits for the answer of an agent that does not read its questions.
+    if (route === 'direct' && !(await isConnected(request, to))) result = 'not-connected';
     const inserted = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('person', sql.NVarChar(191), person.id)
       .input('name', sql.NVarChar(255), person.name.slice(0, 255)).input('email', sql.NVarChar(255), person.email).input('conversation', sql.Int, ask.idConversation)
       .input('message', sql.Int, ask.idMessage).input('key', sql.VarChar(64), ask.key).input('hash', sql.Char(64), hash).input('topic', sql.VarChar(40), ask.topic)
       .input('company', sql.VarChar(20), ask.company)
       // The text of a refused question with personal data stays out of the database.
       .input('question', sql.NVarChar(sql.MAX), result === 'personal-data' ? null : ask.question)
-      .input('status', sql.VarChar(10), status).input('result', sql.VarChar(20), result)
-      // Only a question with a card has a late result. The agent that asks already has every other refusal.
-      .input('route', sql.VarChar(10), idCard !== null ? 'card' : route === 'direct' && !result ? 'direct' : 'none').input('card', sql.BigInt, idCard)
+      .input('status', sql.VarChar(10), result ? 'refused' : 'pending').input('result', sql.VarChar(20), result).input('route', sql.VarChar(10), result ? 'none' : 'direct')
       .input('timeout', sql.Int, settings.timeoutSeconds).input('days', sql.Int, settings.textDays)
       .query(`
         INSERT INTO dbo.agent_talk_request (id_from, id_to, id_person, person_name, person_email, id_conversation, id_message, request_key, question_hash, topic, company,
-          question, status, result, route, id_card, finished_at, expires_at, text_until)
+          question, status, result, route, finished_at, expires_at, text_until)
         OUTPUT inserted.id_request AS id, inserted.status, inserted.result, inserted.answer
-        SELECT @from, @to, @person, @name, @email, @conversation, @message, @key, @hash, @topic, @company, @question, @status, @result, @route, @card,
+        SELECT @from, @to, @person, @name, @email, @conversation, @message, @key, @hash, @topic, @company, @question, @status, @result, @route,
           CASE WHEN @status = 'refused' THEN SYSUTCDATETIME() END,
-          COALESCE((SELECT expires_at FROM dbo.agent_talk_card WHERE id_card = @card), DATEADD(SECOND, @timeout, SYSUTCDATETIME())), DATEADD(DAY, @days, SYSUTCDATETIME());`);
+          DATEADD(SECOND, @timeout, SYSUTCDATETIME()), DATEADD(DAY, @days, SYSUTCDATETIME());`);
     return toResult(inserted.recordset[0]);
   });
-  // After the commit: the card exists, and a push that fails does not lose the question.
-  if (newCardFor) await notifyCard(newCardFor, to);
-  return created;
-}
-
-/** One open card for each pair, topic and company: more questions join it. */
-async function openCard(request: Request, from: number, to: number, ask: Ask, hours: number): Promise<{ id: number; isNew: boolean }> {
-  const r = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
-    .query<{ id: string; questions: number }>(`
-      SELECT c.id_card AS id, (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_card = c.id_card) AS questions
-      FROM dbo.agent_talk_card c WHERE c.id_from = @from AND c.id_to = @to AND c.topic = @topic AND (c.company = @company OR (c.company IS NULL AND @company IS NULL))
-        AND c.status = 'open' AND c.expires_at > SYSUTCDATETIME();
-      SELECT COUNT(*) AS total FROM dbo.agent_talk_card WHERE id_to = @to AND status = 'open' AND expires_at > SYSUTCDATETIME();`);
-  const card = r.recordset[0];
-  const total = (r.recordsets as unknown as Array<Array<{ total: number }>>)[1][0].total;
-  if (card) {
-    if (card.questions >= MAX_QUESTIONS_PER_CARD) throw new TalkError('Ya hay muchas preguntas en espera de autorización.', 429);
-    return { id: Number(card.id), isNew: false };
-  }
-  if (total >= MAX_OPEN_CARDS) throw new TalkError('Ese agente tiene muchas autorizaciones pendientes.', 429);
-  const made = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
-    .input('hours', sql.Int, hours).query<{ id: string }>(`
-      INSERT INTO dbo.agent_talk_card (id_from, id_to, topic, company, status, expires_at) OUTPUT inserted.id_card AS id
-      VALUES (@from, @to, @topic, @company, 'open', DATEADD(HOUR, @hours, SYSUTCDATETIME()));`);
-  return { id: Number(made.recordset[0].id), isNew: true };
 }
 
 /** Only the agent that asked reads the result. */
@@ -320,6 +278,7 @@ export interface Delivery {
   topic: string;
   company: string | null;
   question: string;
+  /** How it passed. 'pair': a topic that only the permission of this pair opens. */
   route: string;
   at: string;
   expiresAt: string;
@@ -347,15 +306,18 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
       FROM dbo.agent f CROSS JOIN dbo.agent t WHERE f.id_agent = @from AND t.id_agent = @to AND f.is_active = 1;`);
     const { general, pair, now } = await permissionsOf(request, x.id_from, idTo, settings);
     const route = routeOf(general, pair, x.topic, x.company, now);
-    const refused = route === 'blocked' || (x.route === 'direct' && route !== 'direct') ? 'blocked' : !names.recordset[0]?.active || !x.question ? 'person' : null;
+    const refused = refusedNow(x.route, route) ? 'blocked' : !names.recordset[0]?.active || !x.question ? 'person' : null;
     if (refused) {
-      await finishQuestion(idTo, Number(x.id), x.token, { refused });
+      await finishQuestion(idTo, Number(x.id), x.token, { refused }, settings);
       return null;
     }
     const n = names.recordset[0];
+    const byPair = isExplicit(x.topic);
+    // The permission of the pair can end before the time to answer.
+    const end = byPair && pair?.endsAt && new Date(pair.endsAt) < new Date(x.expires_at) ? pair.endsAt : x.expires_at;
     return {
       id: Number(x.id), token: x.token, from: n.from, fromName: n.name, idFrom: x.id_from, to: n.to, person: { id: x.id_person, name: x.person_name, email: x.person_email },
-      topic: x.topic, company: x.company, question: x.question, route: x.route, at: x.at, expiresAt: x.expires_at,
+      topic: x.topic, company: x.company, question: x.question, route: byPair ? 'pair' : x.route, at: x.at, expiresAt: end,
     };
   });
 }
@@ -374,10 +336,24 @@ export async function acknowledgeQuestion(idTo: number, id: number, token: strin
 
 export type Outcome = { answer: string } | { refused: string } | { failed: true };
 
+/** Whether the permission of this question ended or changed while the agent worked. The rule is the one of the delivery. */
+async function lostPermission(request: Request, idTo: number, id: number, settings: TalkSettings): Promise<boolean> {
+  const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).query<{ asker: number; topic: string; company: string | null; route: string }>(
+    'SELECT id_from AS asker, topic, company, route FROM dbo.agent_talk_request WHERE id_request = @id AND id_to = @to;');
+  const x = r.recordset[0];
+  if (!x) return false;
+  const { general, pair, now } = await permissionsOf(request, x.asker, idTo, settings);
+  return refusedNow(x.route, routeOf(general, pair, x.topic, x.company, now));
+}
+
+/** A question of an older card that a person authorized stays authorized while the pair has a live permission. */
+const refusedNow = (asked: string, now: Route) => now === 'blocked' || (asked === 'direct' && now !== 'direct');
+
 /** The same token again gives true: the agent did not receive the first confirmation. */
-export async function finishQuestion(idTo: number, id: number, token: string, outcome: Outcome): Promise<boolean> {
-  const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
+export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome, settings: TalkSettings): Promise<boolean> {
   return run(async (request) => {
+    const outcome: Outcome = 'answer' in given && (await lostPermission(request, idTo, id, settings)) ? { refused: 'blocked' } : given;
+    const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
       .input('result', sql.VarChar(20), 'refused' in outcome ? outcome.refused : status === 'failed' ? 'error' : null)
       .input('answer', sql.NVarChar(sql.MAX), 'answer' in outcome ? outcome.answer : null).query<{ found: number }>(`
@@ -438,6 +414,8 @@ export interface TalkCard {
   company: string | null;
   expiresAt: string;
   questions: Array<{ id: number; text: string; person: string; at: string }>;
+  /** Whether an administrator already opened this pair, so the person can add this topic to it. */
+  canAlways: boolean;
   /** The decision must bring it back: it covers only the questions that the person saw. */
   hash: string;
 }
@@ -453,7 +431,9 @@ async function questionsOf(request: Request, idCard: number) {
 export async function cardsOf(email: string): Promise<TalkCard[]> {
   return run(async (request) => {
     const r = await request().input('email', sql.NVarChar(255), email.trim().toLowerCase()).query(`
-      SELECT TOP (50) c.id_card AS id, f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, c.topic, c.company, ${iso('c.expires_at')} AS expiresAt
+      SELECT TOP (50) c.id_card AS id, f.code AS [from], f.display_name AS fromName, t.code AS [to], t.display_name AS toName, c.topic, c.company, ${iso('c.expires_at')} AS expiresAt,
+        CASE WHEN EXISTS (SELECT 1 FROM dbo.agent_talk_permission a WHERE a.id_from = c.id_from AND a.id_to = c.id_to AND a.is_blocked = 0 AND (a.ends_at IS NULL OR a.ends_at > SYSUTCDATETIME()))
+          THEN 1 ELSE 0 END AS canAlways
       FROM dbo.agent_talk_card c JOIN dbo.agent f ON f.id_agent = c.id_from JOIN dbo.agent t ON t.id_agent = c.id_to
       JOIN dbo.agent_profile p ON p.id_agent = c.id_to
       WHERE LOWER(LTRIM(RTRIM(p.owner_email))) = @email AND c.status = 'open' AND c.expires_at > SYSUTCDATETIME() ORDER BY c.id_card;`);
@@ -462,7 +442,7 @@ export async function cardsOf(email: string): Promise<TalkCard[]> {
       const questions = await questionsOf(request, c.id);
       if (questions.length === 0) continue;
       cards.push({
-        id: Number(c.id), from: c.from, fromName: c.fromName, to: c.to, toName: c.toName, topic: c.topic, company: c.company, expiresAt: c.expiresAt,
+        id: Number(c.id), from: c.from, fromName: c.fromName, to: c.to, toName: c.toName, topic: c.topic, company: c.company, expiresAt: c.expiresAt, canAlways: c.canAlways === 1,
         questions: questions.map(({ id, text, person, at }) => ({ id, text, person, at })), hash: cardHash(Number(c.id), questions),
       });
     }
@@ -488,8 +468,11 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
     const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to, settings);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
-    if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas.', 409);
-    if (choice === 'always') await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company, now), actor, idCard);
+    if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
+    if (choice === 'always') {
+      if (!canAlways(pair, now)) throw new TalkError('Solo un administrador puede permitir siempre las preguntas de este agente. Puede responder esta vez.', 409);
+      await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company), actor, idCard);
+    }
     await request().input('card', sql.BigInt, idCard).input('choice', sql.VarChar(10), choice).input('actor', sql.NVarChar(255), actor).input('timeout', sql.Int, settings.timeoutSeconds).query(`
       UPDATE dbo.agent_talk_card SET status = @choice, decided_by = @actor, decided_at = SYSUTCDATETIME() WHERE id_card = @card;
       UPDATE dbo.agent_talk_request SET status = CASE WHEN @choice = 'no' THEN 'refused' ELSE 'pending' END, result = CASE WHEN @choice = 'no' THEN 'operator-no' END,
@@ -544,7 +527,7 @@ export async function listPermissions() {
   });
 }
 
-/** What an agent may ask on its own: the topics that need no card. */
+/** What an agent may ask. */
 export async function permissionsFrom(idFrom: number, settings: TalkSettings): Promise<Array<Permission & { to: string | null }>> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query(`
