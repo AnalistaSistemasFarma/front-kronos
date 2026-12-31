@@ -52,6 +52,7 @@ export default function PermissionForm({ data, edited, start, busy, onCancel, on
     <form ref={root} onSubmit={submit} noValidate data-testid='talks-form'>
       {!edited && (
         <>
+          {data.openByDefault && <p className={css.explain}>Abierto por defecto: este permiso reemplaza esa regla para estos dos agentes.</p>}
           <Field label='Quién pregunta' error={errors.from}>
             {(p) => (
               <select {...p} value={form.from} onChange={(e) => set({ from: e.currentTarget.value })}>

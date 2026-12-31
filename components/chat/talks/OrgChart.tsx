@@ -7,7 +7,7 @@ import { IconArrowLeft, IconHistory } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import PhoneScreenHeader from '../../ui/phone/PhoneScreenHeader';
 import { NO_AREA, areaKey, holdersOf } from '../../../lib/agent-talks/org-layout';
-import { bossOf, canAsk, changesOf, isBroken, isUnder, lineKey, lineOf, partnersOf, searchText, withBoss, withLine, type OrgAgent, type OrgData, type OrgDraft } from '../../../lib/agent-talks/org-view';
+import { bossOf, canAsk, changesOf, DEFAULT_WORDS, isBroken, isDefault, isOpen, isUnder, lineKey, lineOf, partnersOf, searchText, withBoss, withLine, type OrgAgent, type OrgData, type OrgDraft } from '../../../lib/agent-talks/org-view';
 import OrgCanvas, { placeWords, type CanvasHandle } from './OrgCanvas';
 import { BossForm, Foot, HistoryList, LineForm, type BossMove, type NewLine } from './OrgDialogs';
 import OrgList, { OrgDuo } from './OrgList';
@@ -79,7 +79,7 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
     setFailure(null);
     setNow(new Date());
     setData(answer);
-    setDraft({ bosses: answer.bosses, lines: answer.lines });
+    setDraft({ bosses: answer.bosses, lines: answer.lines, defaults: answer.defaults });
     setClosed((old) => old ?? startClosed(answer.agents));
   }, []);
   // The other tabs also change permissions. A draft with changes stays, and the server checks it when the person saves.
@@ -191,13 +191,13 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
     edit((d) => {
       let next = withBoss(d, code, to);
       if (old && move.drop && lineOf(d, old, code)) next = { ...next, lines: next.lines.filter((l) => !(l.from === old && l.to === code)) };
-      if (to && move.add && !lineOf(next, to, code) && agentOf(code).canReceive) next = withLine(next, to, code, data.topics, data);
+      if (to && move.add && !isOpen(next, to, code) && agentOf(code).canReceive) next = withLine(next, to, code, data.topics, data);
       return next;
     }, to ? `${nameOf(code)} queda a cargo de ${nameOf(to)}` : `${nameOf(code)} queda sin jefe`);
   };
   const lineDone = ({ from, to }: NewLine) => {
     setQuestion(null);
-    edit((d) => withLine(d, from, to, data.topics, data), `Nueva línea: ${canAsk(nameOf(from), nameOf(to))}`);
+    if (!isDefault(draft, from, to)) edit((d) => withLine(d, from, to, data.topics, data), `Nueva línea: ${canAsk(nameOf(from), nameOf(to))}`);
     choose({ kind: 'line', a: from, b: to });
   };
   const review = () => {
@@ -228,12 +228,12 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
     busy.current = false;
     setSaving(false);
   };
-  const discard = () => { forgetUndo(); setDraft({ bosses: data.bosses, lines: data.lines }); setQuestion(null); };
+  const discard = () => { forgetUndo(); setDraft({ bosses: data.bosses, lines: data.lines, defaults: data.defaults }); setQuestion(null); };
 
   const title = !shown ? 'Elija un agente' : shown.kind === 'agent' ? nameOf(shown.code) : lineTitle(screen, ...(lineKey(draft, shown.a, shown.b).split('|') as [string, string]));
   const body = !shown ? (
     <>
-      <p className={css.note}>Al elegirlo se ve a quién le puede preguntar y quién le puede preguntar. Sin línea, dos agentes no se comunican.</p>
+      <p className={css.note}>Al elegirlo se ve a quién le puede preguntar y quién le puede preguntar. {data.defaults ? `${DEFAULT_WORDS}: dos agentes sin línea se preguntan sobre todos los temas. Una línea muestra una regla propia.` : 'Sin línea, dos agentes no se comunican.'}</p>
       {data.canEdit && <p className={css.note}>Para cambiar el jefe, arrastre una tarjeta sobre otra o use Cambiar jefe.</p>}
     </>
   ) : shown.kind === 'agent' ? <AgentPanel screen={screen} code={shown.code} title={wide ? <h2>{title}</h2> : undefined} /> : (() => {

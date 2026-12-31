@@ -63,11 +63,14 @@ function allows(p: Permission, topic: string, company: string | null): boolean {
 }
 
 /**
- * Closed by default: only the permission of an administrator opens a question. A block wins over everything. With a live permission the
- * refusal says what is missing, the topic or the company of that topic. `topic`: the topic does not exist or is never for all at once.
+ * A block wins over everything. `openByDefault`: a pair that no administrator limited may ask about every topic and company, also the explicit
+ * ones. Any stored row of the pair replaces the default, so a permission that ended stays closed. Without the default, only the permission of
+ * an administrator opens a question. With a live permission the refusal says what is missing, the topic or the company of that topic.
+ * `topic`: the topic does not exist or is never for all at once.
  */
-export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): Route {
+export function routeOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date, openByDefault = false): Route {
   if (pair?.blocked || general?.blocked) return 'blocked';
+  if (openByDefault && pair === null) return topic === ANY_TOPIC || TOPICS.some((t) => t.id === topic) ? 'direct' : 'topic';
   if (topic === ANY_TOPIC) return live(general, now) && general.allTopics ? 'direct' : live(pair, now) && pair.allTopics ? 'direct' : 'topic';
   const known = TOPICS.find((t) => t.id === topic);
   if (!known) return 'topic';
@@ -78,11 +81,17 @@ export function routeOf(general: Permission | null, pair: Permission | null, top
   return !known.explicit && open.some((p) => p.topics.some((g) => g.topic === topic)) ? 'company-missing' : 'topic-missing';
 }
 
-/** Whether an administrator let this agent ask that one about something. A pair without topics does not count. */
-export function mayAsk(permissions: Permission[], idTo: number, now: Date): boolean {
+/** Whether this agent may ask that one about something. A stored pair without topics does not count. */
+export function mayAsk(permissions: Permission[], idTo: number, now: Date, openByDefault = false): boolean {
   const own = permissions.filter((p) => p.idTo === null || p.idTo === idTo);
+  if (openByDefault && !own.some((p) => p.idTo === idTo)) return !own.some((p) => p.blocked);
   return !own.some((p) => p.blocked) && own.some((p) => live(p, now) && (p.allTopics || p.topics.length > 0));
 }
+
+/** What `routeOf` allows to a pair without a stored row when the communication is open by default, in the shape of a permission. */
+export const defaultPermission = (idTo: number): Permission => ({
+  idTo, blocked: false, allTopics: true, topics: TOPICS.filter((t) => t.explicit).map((t) => ({ topic: t.id, companies: null })), maxPerDay: DEFAULT_PER_DAY, endsAt: null,
+});
 
 /** A row for every agent can only close: it stops all the questions of its agent. Only the line between two agents opens a question. */
 export const generalFor = (general: Permission | null): Permission | null => (general?.blocked ? general : null);

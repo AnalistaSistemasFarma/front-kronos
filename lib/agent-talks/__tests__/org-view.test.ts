@@ -197,3 +197,33 @@ describe('what two agents can talk about', () => {
     expect(isPairChanged(saved, withDirection(saved, 'b', 'c', 'ab', topics), 'a', 'top')).toBe(false);
   });
 });
+
+describe('open by default', () => {
+  const agent = (code: string): OrgAgent => ({ code, name: code, avatarUrl: null, connected: true, canReceive: true, blocked: false, operator: null, area: null, companies: [], allCompanies: false }) as unknown as OrgAgent;
+  const open = { bosses: { a: 'top' }, lines: [line('top', 'a')], blocked: [], version: 'v1', topics, agents: ['top', 'a', 'b'].map(agent), defaults: { top: ['b'], a: ['top', 'b'], b: ['a', 'top'] } } as unknown as OrgData;
+  const words = (draft: OrgDraft) => changesOf(open, draft, name, topics);
+  it('counts as open without a line of its own', () => {
+    expect(liveDirection(open.agents, open, 'a', 'b')).toBe('both');
+    expect(linesOf(open, 'b')).toEqual([]);
+    expect(partnersOf(open.agents, open, 'b')).toHaveLength(2);
+  });
+  it('closing a direction asks the server for a block, and opening it again changes nothing', () => {
+    const closed = withDirection(open, 'a', 'b', 'ba', topics, open);
+    expect(words(closed).words).toEqual(['Se bloquea: A le puede preguntar a B']);
+    expect(words(closed).save.lines).toMatchObject([{ from: 'a', to: 'b', open: false }]);
+    expect(words(withDirection(closed, 'a', 'b', 'both', topics, open)).words).toEqual([]);
+  });
+  it('another rule gives each open direction a line, and the same rule as the default removes it', () => {
+    const limited = withRules(open, 'a', 'b', () => ({ allTopics: false, topics: [{ topic: 'sales', companies: null }] }), open);
+    expect(limited.lines).toHaveLength(3);
+    expect(isPairChanged(open, limited, 'a', 'b')).toBe(true);
+    expect(words(limited).words[0]).toBe('A le puede preguntar a B. Ahora: Ventas, sin vencimiento');
+    expect(words(withRules(limited, 'a', 'b', () => ({ allTopics: true, topics: [] }), open)).words).toEqual([]);
+  });
+  it('says it in the summary with every topic, and says that a stored permission ended', () => {
+    const both = summaryOf(open, 'a', 'b', name, topics);
+    expect(both.open).toMatchObject([{ all: true, included: ['Ventas', 'Inventario', 'Notas'], apart: [], end: 'abierto por defecto, sin vencimiento', perDay: 20 }]);
+    expect(both.open[0].pairs).toHaveLength(2);
+    expect(summaryOf({ ...open, defaults: { b: ['a'] } }, 'a', 'b', name, topics).closed).toEqual([{ from: 'a', to: 'b', why: 'Su permiso venció.' }]);
+  });
+});

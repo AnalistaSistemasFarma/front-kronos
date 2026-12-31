@@ -86,8 +86,11 @@ export async function readOrg(settings: TalkSettings): Promise<Omit<OrgData, 'ca
       ...companiesOf(state.companies.filter((c) => c.agent === a.code)),
     }));
     const shown = new Set(agents.map((a) => a.code));
+    // Any stored row of a pair replaces the default, also a permission that ended.
+    const stored = new Set(state.permissions.map((p) => JSON.stringify([p.from, p.to])));
+    const defaults = settings.openByDefault && Object.fromEntries(agents.map(({ code }) => [code, agents.filter((a) => a.canReceive && a.code !== code && !stored.has(JSON.stringify([code, a.code]))).map((a) => a.code).sort()]));
     return {
-      agents, bosses: state.bosses, version: state.version, history: await readHistory(request),
+      agents, ...(defaults && { defaults }), bosses: state.bosses, version: state.version, history: await readHistory(request),
       lines: state.lines.map(({ from, to, allTopics, topics, maxPerDay, endsAt }) => ({ from, to: to as string, allTopics, topics, maxPerDay, endsAt })),
       blocked: state.permissions.flatMap(({ from, to, blocked }) => (blocked && to !== null && shown.has(from) && shown.has(to) ? [{ from, to }] : [])),
       topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })),
@@ -118,7 +121,7 @@ export async function saveOrg(body: Record<string, unknown>, settings: TalkSetti
 
     const state = await readState(request);
     if (body.version !== state.version) throw new TalkError('Otra persona cambió el organigrama. Recargue la página para ver los cambios.', 409);
-    const input = validateOrg(body, { agents: state.agents.map((a) => a.code), hidden: state.names, bosses: state.stored, permissions: state.permissions }, settings.protectedAgents, companies, state.now);
+    const input = validateOrg(body, { agents: state.agents.map((a) => a.code), hidden: state.names, bosses: state.stored, permissions: state.permissions, openByDefault: settings.openByDefault }, settings.protectedAgents, companies, state.now);
     if ('error' in input) throw new TalkError(input.error, 400);
     const id = (code: string) => {
       const found = idOf(code);

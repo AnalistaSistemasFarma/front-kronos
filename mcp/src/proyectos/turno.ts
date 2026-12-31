@@ -192,7 +192,7 @@ export async function resolverTurnoProyectos(
 
 /** Auditoría de una lectura (concesión o turno) en chat_project_event. */
 export async function auditarLectura(agente: AgenteFila, c: ConcesionProyectos, idProject: number, que: string): Promise<void> {
-  const via = c.origen === 'turno' ? `desde su chat normal (conversación ${c.idChat})` : `a nombre de ${c.persona}`;
+  const via = c.idQuestion ? `para responder la pregunta ${c.idQuestion} de otro agente` : c.origen === 'turno' ? `desde su chat normal (conversación ${c.idChat})` : `a nombre de ${c.persona}`;
   await auditarProyecto({
     idProject,
     entity: 'concesion',

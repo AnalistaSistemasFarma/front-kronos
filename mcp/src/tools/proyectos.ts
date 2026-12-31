@@ -43,6 +43,7 @@ import {
   reposDelProyecto,
   resolverTurnoProyectos,
 } from '../proyectos/turno.js';
+import { resolveAgentQuestion } from '../proyectos/agentQuestion.js';
 
 export * from '../proyectos/nucleo.js';
 export * from '../proyectos/turno.js';
@@ -80,7 +81,8 @@ function texto(data: unknown): Resultado {
 function paramsAuditables(args: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args)) {
-    if (k === 'concesion_id' && typeof v === 'string') out[k] = `${v.slice(0, 6)}…`;
+    if (k === 'agent_question_token') out[k] = '[oculto]';
+    else if (k === 'concesion_id' && typeof v === 'string') out[k] = `${v.slice(0, 6)}…`;
     else out[k] = typeof v === 'string' && v.length > 120 ? `[${v.length} caracteres]` : v;
   }
   return out;
@@ -125,11 +127,29 @@ const accesoLectura = {
     .positive()
     .optional()
     .describe('Desde su chat normal: el message_id del mensaje que está atendiendo. El servidor deduce de él quién le escribe y solo muestra los proyectos donde usted está designado y esa persona tiene acceso.'),
+  agent_question_id: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Solo al responder la pregunta de OTRO AGENTE: el número de esa pregunta. Va con agent_question_token y reemplaza a conversation_id y message_id. Verá los proyectos de la persona de esa pregunta donde usted está designado.'),
+  agent_question_token: z
+    .string()
+    .trim()
+    .min(1)
+    .max(36)
+    .optional()
+    .describe('El token que recibió con esa pregunta. No lo muestre ni lo escriba en la respuesta.'),
 };
 
-type AccesoArgs = { concesion_id?: string; conversation_id?: number; message_id?: number };
+type AccesoArgs = { concesion_id?: string; conversation_id?: number; message_id?: number; agent_question_id?: number; agent_question_token?: string };
 
 async function resolverAcceso(scope: AuthScope, args: AccesoArgs) {
+  // A question of another agent never falls back to a wider proof of the same call.
+  if (args.agent_question_id !== undefined || args.agent_question_token !== undefined) {
+    if (!args.agent_question_id || !args.agent_question_token) throw new ProyectosRechazo('Indique agent_question_id y agent_question_token juntos.');
+    return resolveAgentQuestion(scope, args.agent_question_id, args.agent_question_token);
+  }
   if (args.concesion_id) return resolverConcesionProyectos(scope, args.concesion_id);
   if (args.conversation_id && args.message_id) return resolverTurnoProyectos(scope, args.conversation_id, args.message_id);
   throw new ProyectosRechazo('Indique concesion_id, o conversation_id y message_id del mensaje que está atendiendo.');

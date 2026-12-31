@@ -25,7 +25,7 @@ import { orgVersion } from '../org-rules';
 import { readOrg, saveOrg } from '../org-store';
 import { CHART_LOCK, createQuestion } from '../store';
 
-const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], editors: ['u1'], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
+const SETTINGS = { protectedAgents: ['boss'], openByDefault: false, people: [], readers: [], editors: ['u1'], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const NOW = '2030-01-10T12:00:00.000Z';
 const agent = (id: number, code: string, more: object = {}) => ({ id, code, name: code.toUpperCase(), avatarUrl: null, avatarAt: null, operator: null, area: null, known: 1, connected: 1, now: NOW, ...more });
 const AGENTS = [agent(1, 'boss'), agent(2, 'a', { operator: ' Person One ', area: 'Compras' }), agent(3, 'b', { connected: 0 }), agent(4, 'waiting', { known: 0 })];
@@ -142,5 +142,21 @@ describe('the function of the person and the line', () => {
     script('INSERT INTO dbo.agent_talk_request', [{ id: '7', status, result, answer: null }]);
     await createQuestion({ ask, from: 2, to: 3, person: { id: 'u1', name: 'P', email: 'p@example.com' }, refusal }, SETTINGS);
     expect(db.log.find((q) => q.text.includes('INSERT INTO dbo.agent_talk_request'))?.input).toMatchObject({ status, result });
+  });
+});
+
+describe('open by default', () => {
+  const OPEN = { ...SETTINGS, openByDefault: true };
+  it('lists the pairs without a row, never to a protected agent', async () => {
+    expect((await readOrg(OPEN)).defaults).toEqual({ boss: ['b'], a: ['b'], b: ['a'] });
+    expect(await readOrg(SETTINGS)).not.toHaveProperty('defaults');
+  });
+  it('any stored row replaces the default, also a block and a permission that ended', async () => {
+    script('DECLARE @area', AGENTS, [row, { ...row, from_code: 'a', to_code: 'b', id_to: 3, ends_at: '2030-01-01T00:00:00.000Z' }, { ...row, from_code: 'b', is_blocked: true }], [LINK]);
+    expect((await readOrg(OPEN)).defaults).toEqual({ boss: ['b'], a: [], b: [] });
+  });
+  it('closing one of them writes a block', async () => {
+    await saveOrg({ version, bosses: [], lines: [{ from: 'a', to: 'b', open: false }] }, OPEN, ['RYAN'], 'admin@example.com');
+    expect(written('dbo.agent_talk_permission')).toMatchObject([{ from: 2, to: 3, blocked: true, limit: 20 }]);
   });
 });

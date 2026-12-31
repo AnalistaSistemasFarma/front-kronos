@@ -16,7 +16,7 @@ interface ExchangeBase { id: number; from: string; fromName: string; to: string;
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
 export interface TalkReport extends ExchangeBase { urgent: boolean; told: number; toldAt: string | null; seenAt: string | null }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
-export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; canEdit: boolean; timeoutSeconds: number }
+export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; canEdit: boolean; timeoutSeconds: number; /** A pair without a permission is open. */ openByDefault?: boolean }
 
 export const PAGE = 50;
 export const DEFAULT_PER_DAY = 20;
@@ -114,8 +114,8 @@ export function agentsWithout(data: TalksData, by: GroupBy, search: string): Tal
 }
 
 /** The step that opens a permission for this agent, or the reason why nobody can ask it. */
-export const withoutNote = (agent: TalkAgent, by: GroupBy, canEdit: boolean): string =>
-  by === 'answers' && !agent.canReceive ? 'Protegido. Nadie puede preguntarle' : canEdit ? 'Agregar permiso' : 'Sin permisos';
+export const withoutNote = (agent: TalkAgent, by: GroupBy, canEdit: boolean, openByDefault = false): string =>
+  by === 'answers' && !agent.canReceive ? 'Protegido. Nadie puede preguntarle' : openByDefault ? 'Abierto por defecto' : canEdit ? 'Agregar permiso' : 'Sin permisos';
 
 const sameCompanies = (a: string[] | null, b: string[] | null) => a === b || (a !== null && b !== null && a.length === b.length && a.every((c) => b.includes(c)));
 
@@ -213,10 +213,10 @@ export function readForm(form: PermissionForm, edited: TalkPermission | null, da
 
 // ── Conversations ──────────────────────────────────────────────────────────
 
-export type ResultFilter = 'all' | 'waiting' | 'answered' | 'refused' | 'expired';
+export type ResultFilter = 'all' | 'waiting' | 'answered' | 'refused' | 'no-connection' | 'expired';
 export type KindFilter = 'all' | 'question' | 'report';
 export const RESULTS: ReadonlyArray<{ value: ResultFilter; label: string }> = [
-  { value: 'all', label: 'Todas' }, { value: 'waiting', label: 'Esperando autorización' }, { value: 'answered', label: 'Respondidas' }, { value: 'refused', label: 'Rechazadas' }, { value: 'expired', label: 'Vencidas' },
+  { value: 'all', label: 'Todas' }, { value: 'waiting', label: 'Esperando autorización' }, { value: 'answered', label: 'Respondidas' }, { value: 'refused', label: 'Rechazadas' }, { value: 'no-connection', label: 'Sin conexión' }, { value: 'expired', label: 'Vencidas' },
 ];
 export const KINDS: ReadonlyArray<{ value: KindFilter; label: string }> = [{ value: 'all', label: 'Preguntas y reportes' }, { value: 'question', label: 'Solo preguntas' }, { value: 'report', label: 'Solo reportes' }];
 
@@ -236,6 +236,7 @@ export function addPage<T extends { id: number }>(old: T[], page: T[]): T[] {
 }
 
 function resultOf(e: Exchange): ResultFilter | 'open' {
+  if (e.result === 'no-connection') return 'no-connection';
   if (e.status === 'refused' || e.status === 'failed') return 'refused';
   if (e.kind === 'report') return 'all';
   return e.status === 'waiting' || e.status === 'answered' || e.status === 'expired' ? e.status : 'open';
@@ -262,6 +263,8 @@ function stateNotes(e: Exchange): Note[] {
     if (e.urgent) notes.push({ text: 'Urgente.', tone: 'late' });
   }
   if (e.result === 'topic') return [...notes, { text: 'Tema no permitido.', tone: 'late' }];
+  // The permission was fine: the agent has no tool or data for that topic.
+  if (e.result === 'no-connection') return [...notes, { text: 'Sin conexión.', tone: 'late' }];
   if (e.status === 'refused') notes.push({ text: e.kind === 'report' ? 'Rechazado.' : 'Rechazada.', tone: 'late' });
   if (e.status === 'failed') notes.push({ text: 'Sin respuesta.', tone: 'late' });
   if (e.status === 'expired') notes.push({ text: 'Vencida.', tone: 'late' });
@@ -299,6 +302,7 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
     topic: 'El tema no está en la lista de temas permitidos.',
     'topic-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema.`,
     'company-missing': `${e.fromName} no tiene permiso para preguntar a ${e.toName} sobre ese tema en esa empresa.`,
+    'no-connection': 'No tiene conexión a ese tema.',
     'no-operator': `${e.toName} no tiene un responsable que pueda autorizar.`,
     'operator-no': `El responsable de ${e.toName} decidió no compartir.`,
     limit: `${e.fromName} llegó a su límite de preguntas.`,
@@ -315,9 +319,9 @@ export function exchangeReason(e: Exchange, timeoutSeconds: number): string | nu
 }
 
 const CHOICES: Record<string, string> = { once: 'Responder esta vez', always: 'Permitir siempre este tema', no: 'No compartir' };
-export function authorizedBy(q: TalkQuestion): string | null {
+export function authorizedBy(q: TalkQuestion, openByDefault = false): string | null {
   if (q.decision && CHOICES[q.decision]) return [q.decidedBy, CHOICES[q.decision], q.decidedAt && fullMoment(q.decidedAt)].filter(Boolean).join('. ');
-  return q.route === 'direct' ? 'Un permiso de esta página' : null;
+  return q.route === 'direct' ? (openByDefault ? 'Un permiso de esta página o la regla abierta por defecto' : 'Un permiso de esta página') : null;
 }
 
 /** The first notice counts. Its hour alone is enough on the same day. */

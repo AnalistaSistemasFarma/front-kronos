@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { NO_AREA } from '../../../lib/agent-talks/org-layout';
-import { bossOf, canAsk, isUnder, lineOf, problemOf, ruleWords, withLine, type OrgAgent, type OrgHistory } from '../../../lib/agent-talks/org-view';
+import { bossOf, canAsk, DEFAULT_WORDS, isDefault, isOpen, isUnder, lineOf, problemOf, ruleWords, withLine, type OrgAgent, type OrgHistory } from '../../../lib/agent-talks/org-view';
 import { BlockNote, type OrgScreen } from './OrgPanels';
 import { Face } from './parts';
 import css from './orgChart.module.css';
@@ -44,7 +44,8 @@ function AgentSelect({ label, value, empty, agents, off, onPick, testId }: { lab
 
 /** The rules that this line would really have. With a line in the other direction they are not the usual ones. */
 function newRules({ data, draft }: OrgScreen, from: string, to: string): string {
-  const line = lineOf(withLine(draft, from, to, data.topics, data), from, to)!;
+  const line = lineOf(withLine(draft, from, to, data.topics, data), from, to);
+  if (!line) return `${DEFAULT_WORDS}: todos los temas y todas las empresas.`;
   return `${ruleWords(line, data.topics)}. ${problemOf(line, data.topics, new Date()).topics ? 'Elija los temas antes de guardar.' : 'Puede ajustarla después.'}`;
 }
 
@@ -62,14 +63,14 @@ export function BossForm({ screen, move, onMove, onCancel, onDone }: { screen: O
       {to !== old && (
         <>
           <h3>Qué cambia</h3>
-          {to && (lineOf(draft, to, code) ? <p className={css.note}>Esta línea ya existe y no cambia: {canAsk(nameOf(to), name)}.</p>
+          {to && (isOpen(draft, to, code) ? <p className={css.note}>{isDefault(draft, to, code) ? 'Ya está abierto por defecto' : 'Esta línea ya existe'} y no cambia: {canAsk(nameOf(to), name)}.</p>
             : !screen.agentOf(code).canReceive ? <p className={css.note}>{name} no recibe preguntas. No se agrega ninguna línea.</p> : (
               <label className={css.pick}>
                 <input type='checkbox' checked={move.add} onChange={(e) => onMove({ ...move, add: e.currentTarget.checked })} />
                 <span>Agregar la línea: {canAsk(nameOf(to), name)}<small>{newRules(screen, to, code)}</small></span>
               </label>
             ))}
-          {to && move.add && screen.agentOf(code).canReceive && !lineOf(draft, to, code) && <BlockNote screen={screen} from={to} to={code} />}
+          {to && move.add && screen.agentOf(code).canReceive && !isOpen(draft, to, code) && <BlockNote screen={screen} from={to} to={code} />}
           {old && lineOf(draft, old, code) && (
             <label className={css.pick}>
               <input type='checkbox' checked={move.drop} onChange={(e) => onMove({ ...move, drop: e.currentTarget.checked })} />
@@ -90,6 +91,7 @@ export function LineForm({ screen, line, onLine, onCancel, onDone }: { screen: O
   const { data, draft } = screen;
   const { from, to } = line;
   const there = from !== '' && to !== '' && lineOf(draft, from, to) !== undefined;
+  const free = from !== '' && to !== '' && isDefault(draft, from, to);
   const closed = data.agents.filter((a) => !a.canReceive).map((a) => a.name);
   return (
     <>
@@ -100,7 +102,7 @@ export function LineForm({ screen, line, onLine, onCancel, onDone }: { screen: O
       {from && to && !there && <p className={css.note}>{newRules(screen, from, to)}</p>}
       {from && to && !there && <BlockNote screen={screen} from={from} to={to} />}
       <Foot cancel='Cancelar' onCancel={onCancel}>
-        <UnstyledButton className={base.primary} disabled={!from || !to || there} onClick={onDone} data-testid='org-add-done'>Agregar</UnstyledButton>
+        <UnstyledButton className={base.primary} disabled={!from || !to || there} onClick={onDone} data-testid='org-add-done'>{free ? 'Ver o limitar' : 'Agregar'}</UnstyledButton>
       </Foot>
     </>
   );

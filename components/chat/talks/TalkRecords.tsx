@@ -195,7 +195,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
           />
         ),
       }
-    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
+    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} openByDefault={data.openByDefault} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
 
   return (
     <div className={css.view} data-testid='talks-view'>
@@ -219,6 +219,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
 
           {tab === 'permissions' ? (
             <>
+              {data.openByDefault && <p className={css.explain} data-testid='talks-default'>Abierto por defecto: sin un permiso en esta lista, un agente puede preguntar sobre todos los temas. Un permiso de esta lista reemplaza esa regla.</p>}
               {groups.map((g) => (
                 <section key={g.key} className={css.group}>
                   <h2>
@@ -249,7 +250,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                 </section>
               ))}
               {groups.length === 0 && rest.length === 0 && <p className={css.empty}>Ningún agente coincide</p>}
-              {data.permissions.length === 0 && !search.trim() && <p className={css.empty}>Todavía no hay permisos.{data.canEdit && ' Use el botón + para agregar el primero.'}</p>}
+              {data.permissions.length === 0 && !search.trim() && <p className={css.empty}>{data.openByDefault ? 'Todavía no hay límites.' : 'Todavía no hay permisos.'}{data.canEdit && ' Use el botón + para agregar el primero.'}</p>}
               {rest.length > 0 && (
                 <div className={css.rest}>
                   {!search.trim() && (
@@ -266,7 +267,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
                             <Face agent={a} code={a.code} name={a.name} />
                             <span className={css.main}>
                               <span className={css.name}>{a.name}</span>
-                              <span className={css.sub}>{withoutNote(a, by, data.canEdit)}</span>
+                              <span className={css.sub}>{withoutNote(a, by, data.canEdit, data.openByDefault)}</span>
                             </span>
                           </>
                         );

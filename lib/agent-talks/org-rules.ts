@@ -7,7 +7,7 @@ import { DEFAULT_PER_DAY, validatePermission, type Permission } from './rules';
  */
 
 export type OrgPermission = Permission & { from: string; to: string | null };
-export interface OrgState { agents: string[]; /** Names of the agents that are in the hierarchy and not in the chart, by code. */ hidden?: Record<string, string>; bosses: Record<string, string>; permissions: OrgPermission[] }
+export interface OrgState { agents: string[]; /** Names of the agents that are in the hierarchy and not in the chart, by code. */ hidden?: Record<string, string>; bosses: Record<string, string>; permissions: OrgPermission[]; /** A pair without a stored row is open, so closing it needs a row. */ openByDefault?: boolean }
 export interface OrgChange {
   bosses: Array<{ agent: string; boss: string | null }>;
   lines: Array<{ from: string; to: string; next: Omit<Permission, 'idTo'> }>;
@@ -71,6 +71,7 @@ export function validateOrg(body: Record<string, unknown>, state: OrgState, guar
     if (item.open !== true) {
       // Closing keeps the row, its limit and its history. It is always possible, also when the agent became protected.
       if (old && !old.blocked) lines.push({ from, to, next: { blocked: true, allTopics: old.allTopics, topics: old.topics, maxPerDay: old.maxPerDay, endsAt: old.endsAt } });
+      else if (!old && state.openByDefault && from !== to) lines.push({ from, to, next: { blocked: true, allTopics: true, topics: [], maxPerDay: DEFAULT_PER_DAY, endsAt: null } });
       continue;
     }
     if (old?.blocked && item.unblock !== true) return { error: 'Esta línea está bloqueada. Confirme que quiere quitar el bloqueo.' };

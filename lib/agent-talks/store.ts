@@ -1,7 +1,7 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  ANY_TOPIC, canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
+  ANY_TOPIC, canAlways, cardHash, defaultPermission, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
 import { isSamePermission } from './rules';
@@ -240,7 +240,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
 
     const { general, pair, now } = await permissionsOf(request, from, to);
     const limits = limitsOf(general, pair, ask.topic, ask.company, now);
-    const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
+    const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now, settings.openByDefault);
     if (route !== 'direct') await requireTriesLeft(request, from, ask.idMessage);
     const used = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('message', sql.Int, ask.idMessage)
       .query<{ agent: number; pair: number; message: number }>(`
@@ -322,10 +322,10 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
       SELECT f.code AS [from], f.display_name AS name, t.code AS [to], (SELECT COUNT(*) FROM dbo.[user] WHERE id = @person AND isActive = 1) AS active
       FROM dbo.agent f CROSS JOIN dbo.agent t WHERE f.id_agent = @from AND t.id_agent = @to AND f.is_active = 1;`);
     const { general, pair, now } = await permissionsOf(request, x.id_from, idTo);
-    const route = routeOf(general, pair, x.topic, x.company, now);
+    const route = routeOf(general, pair, x.topic, x.company, now, settings.openByDefault);
     const refused = refusedNow(x.route, x.topic, route) ? route : !names.recordset[0]?.active || !x.question ? 'person' : null;
     if (refused) {
-      await finishQuestion(idTo, Number(x.id), x.token, { refused });
+      await finishQuestion(idTo, Number(x.id), x.token, { refused }, settings);
       return null;
     }
     const n = names.recordset[0];
@@ -354,13 +354,13 @@ export async function acknowledgeQuestion(idTo: number, id: number, token: strin
 export type Outcome = { answer: string } | { refused: string } | { failed: true };
 
 /** Why this question lost its permission while the agent worked, or null. The rule is the one of the delivery. */
-async function lostPermission(request: Request, idTo: number, id: number): Promise<Route | null> {
+async function lostPermission(request: Request, idTo: number, id: number, settings: TalkSettings): Promise<Route | null> {
   const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).query<{ asker: number; topic: string; company: string | null; route: string }>(
     'SELECT id_from AS asker, topic, company, route FROM dbo.agent_talk_request WHERE id_request = @id AND id_to = @to;');
   const x = r.recordset[0];
   if (!x) return null;
   const { general, pair, now } = await permissionsOf(request, x.asker, idTo);
-  const route = routeOf(general, pair, x.topic, x.company, now);
+  const route = routeOf(general, pair, x.topic, x.company, now, settings.openByDefault);
   return refusedNow(x.route, x.topic, route) ? route : null;
 }
 
@@ -368,9 +368,9 @@ async function lostPermission(request: Request, idTo: number, id: number): Promi
 const refusedNow = (asked: string, topic: string, now: Route) => now === 'blocked' || (now !== 'direct' && (asked === 'direct' || isExplicit(topic)));
 
 /** The same token again gives true: the agent did not receive the first confirmation. */
-export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome): Promise<boolean> {
+export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome, settings: TalkSettings): Promise<boolean> {
   return run(async (request) => {
-    const lost = 'answer' in given ? await lostPermission(request, idTo, id) : null;
+    const lost = 'answer' in given ? await lostPermission(request, idTo, id, settings) : null;
     const outcome: Outcome = lost ? { refused: lost } : given;
     const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
@@ -487,7 +487,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
     const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
-    if (choice !== 'no' && (closed || refusedNow('card', card.topic, routeOf(general, pair, card.topic, card.company, now)))) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
+    if (choice !== 'no' && (closed || refusedNow('card', card.topic, routeOf(general, pair, card.topic, card.company, now, settings.openByDefault)))) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
     if (choice === 'always') {
       if (!canAlways(pair, now)) throw new TalkError('Solo un administrador puede permitir siempre las preguntas de este agente. Puede responder esta vez.', 409);
       await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company), actor, idCard);
@@ -555,7 +555,7 @@ export async function listPermissions() {
   });
 }
 
-/** What an agent may ask. */
+/** The stored permissions of an agent. `withDefaults` adds what is open without a row. */
 export async function permissionsFrom(idFrom: number): Promise<Array<Permission & { to: string | null }>> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query(`
@@ -568,11 +568,17 @@ export async function permissionsFrom(idFrom: number): Promise<Array<Permission 
 
 export interface TalkAgent { code: string; name: string }
 
+/** One permission for each agent that is open without a stored row, so the list of topics of an agent says the same as the server decides. */
+export function withDefaults(permissions: Array<Permission & { to: string | null }>, agents: Array<{ id: number; code: string }>): Array<Permission & { to: string | null; byDefault?: true }> {
+  const open = agents.filter((a) => !permissions.some((p) => p.idTo === a.id));
+  return [...permissions, ...open.map((a) => ({ ...defaultPermission(a.id), to: a.code, byDefault: true as const }))];
+}
+
 /**
  * The codes that an agent needs: the ones that it may ask and the ones that receive its reports. An agent to ask already uses this function
  * and is never a protected one. A report waits for its reader, so its destination is listed also before its first connection.
  */
-export async function agentsFor(idFrom: number, permissions: Permission[], settings: TalkSettings): Promise<{ agents: Array<TalkAgent & { connected: boolean }>; reportTo: TalkAgent[] }> {
+export async function agentsFor(idFrom: number, permissions: Permission[], settings: TalkSettings): Promise<{ agents: Array<TalkAgent & { id: number; connected: boolean }>; reportTo: TalkAgent[] }> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query<{ id: number; code: string; name: string; sender: string; known: number; connected: number; now: string }>(`
       SELECT t.id_agent AS id, t.code, t.display_name AS name, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS sender, ${iso('SYSUTCDATETIME()')} AS now,
@@ -583,8 +589,8 @@ export async function agentsFor(idFrom: number, permissions: Permission[], setti
       WHERE t.is_active = 1 AND t.id_agent <> @from ORDER BY t.code;`);
     const all = r.recordset.map((x) => ({ ...x, key: x.code.toLowerCase() }));
     return {
-      agents: all.filter((x) => x.known === 1 && !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now)))
-        .map(({ code, name, connected }) => ({ code, name, connected: connected === 1 })),
+      agents: all.filter((x) => x.known === 1 && !settings.protectedAgents.includes(x.key) && mayAsk(permissions, x.id, new Date(x.now), settings.openByDefault))
+        .map(({ id, code, name, connected }) => ({ id, code, name, connected: connected === 1 })),
       reportTo: all.filter((x) => reportersFor(settings, x.sender, x.key).length > 0).map(({ code, name }) => ({ code, name })),
     };
   });

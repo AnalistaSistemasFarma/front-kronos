@@ -146,6 +146,9 @@ describe('questions and reports', () => {
     expect(exchangeReason(late({ status: 'refused', result: 'topic-missing' }), 180)).toBe('A no tiene permiso para preguntar a B sobre ese tema.');
     expect(exchangeReason(late({ status: 'refused', result: 'company-missing' }), 180)).toContain('sobre ese tema en esa empresa.');
     expect(exchangeReason(late({ status: 'refused', result: 'stopped' }), 180)).toBe('B está apagado. La pregunta no se contestó.');
+    const away = late({ status: 'refused', result: 'no-connection' });
+    expect(exchangeReason(away, 180)).toBe('No tiene conexión a ese tema.');
+    expect(exchangeReason(away, 180)).not.toContain('permiso');
     expect(authorizedBy(question(1, '2026-12-30T15:00:00Z', { decision: 'once', decidedBy: 'Op', decidedAt: '2026-12-30T16:09:00Z' }))).toBe('Op. Responder esta vez. 30 de diciembre, 11:09');
   });
   it('shows a card only in the chat of the agent that must answer', () => {

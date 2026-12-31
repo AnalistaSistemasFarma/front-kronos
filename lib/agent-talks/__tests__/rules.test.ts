@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, isSamePermission, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, defaultPermission, generalFor, isExplicit, isSamePermission, limitsOf, mayAsk, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -218,12 +218,16 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
+      .toEqual({ protectedAgents: ['boss'], openByDefault: false, people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
     const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', };
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90 });
     for (const value of ['', 'a,b,c']) expect(talkSettings({ ...wide, AGENT_TALKS_EDITORS: value })?.editors).toEqual([]);
     expect(talkSettings({ ...wide, AGENT_TALKS_EDITORS: 'a, b' })?.editors).toEqual(['a', 'b']);
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
+  });
+  it('opens the pairs without a permission only with the exact word', () => {
+    const read = (value?: string) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_DEFAULT: value })?.openByDefault;
+    expect([undefined, '', 'closed', 'on', 'OPEN', 'open', ' open '].map(read)).toEqual([false, false, false, false, false, true, true]);
   });
   it('keeps the questions of one message between 3 and 20', () => {
     const read = (value: string) => talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_GENERAL_PER_MESSAGE: value })?.generalPerMessage;
@@ -259,5 +263,36 @@ describe('talkSettings', () => {
     expect(talkSettings({ ...base, AGENT_TALKS_REPORTS: 'Boss: u1, u2;other:;u9;', AGENT_TALKS_REPORT_HOUR: '0' })).toMatchObject({ reports: { boss: ['u1', 'u2'] }, reportHour: 0 });
     expect(talkSettings({ ...base, AGENT_TALKS_REPORTS_PER_DAY: '900', AGENT_TALKS_REPORT_LENGTH: '90000', AGENT_TALKS_REPORT_HOUR: '24' }))
       .toMatchObject({ reportsPerDay: 10, reportLength: 2000, reportHour: 17 });
+  });
+});
+
+describe('open by default', () => {
+  const route = (general: Permission | null, pair: Permission | null, topic = 'sales', company: string | null = 'RYAN') => routeOf(general, pair, topic, company, NOW, true);
+  it('a pair without a stored permission may ask about every topic and company', () => {
+    for (const topic of TOPICS) expect(route(null, null, topic.id, topic.byCompany ? 'RYAN' : null)).toBe('direct');
+    expect(route(null, null, ANY_TOPIC, null)).toBe('direct');
+    expect(route(null, null, 'payroll')).toBe('topic');
+  });
+  it('a stored permission limits, and one that ended stays closed', () => {
+    expect(route(null, permission({ topics: [{ topic: 'stock', companies: null }] }))).toBe('topic-missing');
+    expect(route(null, permission({ topics: [{ topic: 'sales', companies: ['GSS'] }] }))).toBe('company-missing');
+    expect(route(null, permission({ allTopics: true, endsAt: '2030-01-09T00:00:00.000Z' }))).toBe('blocked');
+    expect(route(null, permission({ allTopics: true }), 'work_notes', null)).toBe('topic-missing');
+  });
+  it('a block wins, of the pair or of the agent', () => {
+    expect(route(null, permission({ blocked: true }))).toBe('blocked');
+    expect(route(permission({ idTo: null, blocked: true }), null)).toBe('blocked');
+  });
+  it('the list of agents follows the same rule', () => {
+    const list: Array<[Permission[], boolean]> = [
+      [[], true], [[permission({ allTopics: true })], true], [[permission()], false], [[permission({ blocked: true })], false],
+      [[permission({ idTo: null, blocked: true })], false], [[permission({ allTopics: true, endsAt: '2030-01-09T00:00:00.000Z' })], false], [[permission({ idTo: 3, blocked: true })], true],
+    ];
+    for (const [stored, expected] of list) expect(mayAsk(stored, 2, NOW, true)).toBe(expected);
+    expect(mayAsk([], 2, NOW)).toBe(false);
+  });
+  it('the default in the shape of a permission has every topic and the usual limit', () => {
+    expect(defaultPermission(2)).toMatchObject({ idTo: 2, allTopics: true, topics: [{ topic: 'work_notes', companies: null }], maxPerDay: DEFAULT_PER_DAY, endsAt: null });
+    expect(limitsOf(null, null, 'sales', 'RYAN', NOW)).toEqual([{ perDay: DEFAULT_PER_DAY, scope: 'pair' }]);
   });
 });
