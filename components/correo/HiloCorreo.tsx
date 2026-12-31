@@ -829,7 +829,7 @@ export default function HiloCorreo({
           'data-testid': 'correo-hilo-actualizar',
         })}
         {hilo && (
-          <Text size='xs' c='dimmed' ml='auto' style={{ flexShrink: 0 }}>
+          <Text size='xs' c='dimmed' ml='auto' visibleFrom='sm' style={{ flexShrink: 0 }}>
             {hilo.mensajes.length} {hilo.mensajes.length === 1 ? 'mensaje' : 'mensajes'}
           </Text>
         )}
