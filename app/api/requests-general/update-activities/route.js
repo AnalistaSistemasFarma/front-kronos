@@ -14,7 +14,7 @@ import { advanceSequentialTask } from '../../../../lib/workflow/advanceSequentia
 import { closeRequestGeneral } from '../../../../lib/workflow/closeRequestGeneral.js';
 import { resolveSessionUser } from '../../../../lib/chat/http';
 import { authorizationDecisionBlock } from '../../../../lib/request-general/workload';
-import { requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
+import { isSignatureTaskName, requestMayCelebrate } from '../../../../lib/workflow/celebrationMarker';
 import { asksCelebration } from '../../../../lib/ui/celebration';
 import { orionInternalTaskSql } from '../../../../lib/orion/internalTasks';
 import { forgetPendingCounts } from '../../../../lib/home/pendingCountsCache';
@@ -418,6 +418,7 @@ export async function POST(req) {
         asksCelebration(req) &&
         Number(nextStatus) === 2 &&
         !isFirmaAuthorization &&
+        !isSignatureTaskName(prevRow?.task) &&
         (await requestMayCelebrate(prevRow?.id_request_general, prevRow?.id_process_category));
 
       console.log(`${TAG} ✅ Respondiendo 200 (tarea ${id} actualizada).`);

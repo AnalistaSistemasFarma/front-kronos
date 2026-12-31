@@ -1,19 +1,41 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ pool: vi.fn() }));
-vi.mock('../../mssqlPool', () => ({ sql: { Int: 'INT' }, withMssqlPool: m.pool }));
+vi.mock('../../mssqlPool', () => ({ sql: { Int: 'INT', NVarChar: (size: number) => `NVARCHAR(${size})` }, withMssqlPool: m.pool }));
 
-import { mayCelebrate, requestMayCelebrate } from '../celebrationMarker';
+import { isSignatureTaskName, mayCelebrate, requestMayCelebrate } from '../celebrationMarker';
 
 describe('mayCelebrate', () => {
   it('needs an exact «no» on every process', () => {
-    expect(mayCelebrate([{ sgc_templates_only: false }, { sgc_templates_only: 0 }])).toBe(true);
-    expect(mayCelebrate([{ sgc_templates_only: true }])).toBe(false);
-    expect(mayCelebrate([{ sgc_templates_only: 1 }])).toBe(false);
-    expect(mayCelebrate([{ sgc_templates_only: false }, { sgc_templates_only: true }])).toBe(false);
-    expect(mayCelebrate([{ sgc_templates_only: false }, { sgc_templates_only: null }])).toBe(false);
+    const normal = { sgc_templates_only: false, has_signature: 0 };
+    expect(mayCelebrate([normal, { sgc_templates_only: 0, has_signature: 0 }])).toBe(true);
+    for (const mark of [true, 1, null]) {
+      expect(mayCelebrate([{ ...normal, sgc_templates_only: mark }])).toBe(false);
+      expect(mayCelebrate([normal, { ...normal, sgc_templates_only: mark }])).toBe(false);
+    }
+  });
+
+  it('needs an exact «no» to the signature', () => {
+    for (const has_signature of [1, null, undefined]) {
+      expect(mayCelebrate([{ sgc_templates_only: false, has_signature }])).toBe(false);
+      expect(mayCelebrate([{ sgc_templates_only: false, has_signature: 0 }, { sgc_templates_only: false, has_signature }])).toBe(false);
+    }
     expect(mayCelebrate([{}])).toBe(false);
     expect(mayCelebrate([])).toBe(false);
+  });
+});
+
+describe('isSignatureTaskName', () => {
+  it('finds the word, with any case or accent', () => {
+    for (const name of ['Solicitud de Firma', 'FIRMA', 'Firmar documento', 'Enviar a firmas', 'Contrato firmado', 'fírma_contrato', '2. Firma: gerencia']) {
+      expect(isSignatureTaskName(name), name).toBe(true);
+    }
+  });
+
+  it('is not part of another word', () => {
+    for (const name of ['Confirmar pago', 'Confirmación', 'Publicar en firme', 'Afirmar', '', null, undefined]) {
+      expect(isSignatureTaskName(name), String(name)).toBe(false);
+    }
   });
 });
 
@@ -51,6 +73,24 @@ describe('requestMayCelebrate', () => {
     await vi.advanceTimersByTimeAsync(2500);
     expect(await late).toBe(false);
     expect(request.query).not.toHaveBeenCalled();
+  });
+
+  it('asks for the signature field of the process and for the signature tasks of the request', async () => {
+    const answers = (rows: unknown[]) => {
+      const request = { input: vi.fn().mockReturnThis(), query: vi.fn().mockResolvedValue({ recordset: rows }), cancel: vi.fn() };
+      m.pool.mockImplementation(async (work: (pool: unknown) => unknown) => work({ request: () => request }));
+      return request;
+    };
+    const request = answers([{ sgc_templates_only: false, has_signature: 0 }]);
+    expect(await requestMayCelebrate(5, 12)).toBe(true);
+    expect(request.input.mock.calls).toEqual([['id_request', 'INT', 5], ['id_process', 'INT', 12], ['signature_field', 'NVARCHAR(30)', 'orion_signature']]);
+    const text = String(request.query.mock.calls[0][0]);
+    expect(text).toMatch(/pff\.field_type = @signature_field AND pff\.active = 1/);
+    for (const marker of ['[orionFile:', '[orionAuth]', '[orionReview]']) expect(text).toContain(marker);
+    expect(text).not.toMatch(/\b(UPDATE|INSERT|DELETE|MERGE)\b/i);
+
+    answers([{ sgc_templates_only: false, has_signature: 1 }]);
+    expect(await requestMayCelebrate(5, 12)).toBe(false);
   });
 
   it('a failure means no', async () => {
