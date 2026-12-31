@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   return withAuthorizedAgent(request, async ({ agent, settings }) => {
     const raw = new URL(request.url).searchParams.get('id');
     if (raw === null) {
-      const permissions = await permissionsFrom(agent.idAgent, settings);
+      const permissions = await permissionsFrom(agent.idAgent);
       return jsonNoStore({
         topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })), permissions,
         ...(await agentsFor(agent.idAgent, permissions, settings)),

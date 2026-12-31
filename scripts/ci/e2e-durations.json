@@ -5,6 +5,7 @@
   "e2e/brand/behind-proxy.spec.ts": 1,
   "e2e/chat/agent-bubbles-device.spec.ts": 7,
   "e2e/chat/agent-controls.spec.ts": 22,
+  "e2e/chat/agent-org-chart.spec.ts": 12,
   "e2e/chat/chat-list-phone.spec.ts": 93,
   "e2e/chat/composer-font.spec.ts": 11,
   "e2e/chat/compositor-mis-stickers.spec.ts": 31,

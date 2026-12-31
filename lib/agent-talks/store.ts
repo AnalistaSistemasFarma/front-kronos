@@ -1,9 +1,10 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
+  ANY_TOPIC, canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
+import { isSamePermission } from './rules';
 import { reportersFor, type TalkSettings } from './settings';
 
 /**
@@ -28,12 +29,12 @@ export const MAX_REFUSED_PER_DAY = 30;
 /** Refused before it left. An agent that is not connected had the permission, so that question counts as a permitted one. */
 const REFUSED_TRY = "(route = 'none' AND COALESCE(result, '') <> 'not-connected')";
 /** An agent is connected when it asked for its questions a short time ago. One call lasts 25 s at most. */
-const PRESENT_SECONDS = 90;
+export const PRESENT_SECONDS = 90;
 const PRESENCE_WRITE_SECONDS = 30;
 /** An agent works on a question from the delivery on. A delivery without acknowledgement counts only during its lease. */
-const IN_WORK = "(status = 'working' OR (status = 'claimed' AND lease_until > SYSUTCDATETIME())) AND expires_at > SYSUTCDATETIME()";
+export const IN_WORK = "(status = 'working' OR (status = 'claimed' AND lease_until > SYSUTCDATETIME())) AND expires_at > SYSUTCDATETIME()";
 
-type Request = () => sql.Request;
+export type Request = () => sql.Request;
 
 let installed = false;
 async function requireTables(pool: sql.ConnectionPool): Promise<void> {
@@ -67,7 +68,7 @@ export async function run<T>(work: (request: Request) => Promise<T>): Promise<T>
 }
 
 /** Questions, decisions and permissions of one asking agent go one after the other. */
-const lockAsker = (request: Request, idFrom: number) => lockTalks(request, String(idFrom));
+export const lockAsker = (request: Request, idFrom: number) => lockTalks(request, String(idFrom));
 
 export async function lockTalks(request: Request, name: string): Promise<void> {
   const r = await request().input('name', sql.NVarChar(255), `agent-talks:${name}`)
@@ -75,7 +76,7 @@ export async function lockTalks(request: Request, name: string): Promise<void> {
   if (!(r.recordset[0]?.held >= 0)) throw new TalkError('El sistema está ocupado. Intente de nuevo.', 503);
 }
 
-interface PermissionRow { id_to: number | null; is_blocked: boolean; all_topics: boolean; topics_json: string; max_per_day: number; ends_at: string | null }
+export interface PermissionRow { id_to: number | null; is_blocked: boolean; all_topics: boolean; topics_json: string; max_per_day: number; ends_at: string | null }
 
 /** A broken row gives no topic, never every topic. */
 function topicsOf(json: string): TopicGrant[] {
@@ -87,16 +88,16 @@ function topicsOf(json: string): TopicGrant[] {
     return [];
   }
 }
-const toPermission = (r: PermissionRow): Permission =>
+export const toPermission = (r: PermissionRow): Permission =>
   ({ idTo: r.id_to, blocked: r.is_blocked, allTopics: r.all_topics, topics: topicsOf(r.topics_json), maxPerDay: r.max_per_day, endsAt: r.ends_at });
 
-async function permissionsOf(request: Request, idFrom: number, idTo: number, settings: Pick<TalkSettings, 'generalAgents'>): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
-  const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string; from_code: string }>(`
-    SELECT n.now, (SELECT code FROM dbo.agent WHERE id_agent = @from) AS from_code, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
+async function permissionsOf(request: Request, idFrom: number, idTo: number): Promise<{ general: Permission | null; pair: Permission | null; now: Date }> {
+  const r = await request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).query<PermissionRow & { now: string }>(`
+    SELECT n.now, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
     FROM (SELECT ${iso('SYSUTCDATETIME()')} AS now) n
     LEFT JOIN dbo.agent_talk_permission p ON p.id_from = @from AND (p.id_to = @to OR p.id_to IS NULL);`);
   const rows = r.recordset.filter((x) => x.topics_json !== null).map(toPermission);
-  return { general: generalFor(rows.find((p) => p.idTo === null) ?? null, r.recordset[0].from_code ?? '', settings.generalAgents), pair: rows.find((p) => p.idTo === idTo) ?? null, now: new Date(r.recordset[0].now) };
+  return { general: generalFor(rows.find((p) => p.idTo === null) ?? null), pair: rows.find((p) => p.idTo === idTo) ?? null, now: new Date(r.recordset[0].now) };
 }
 
 const OPEN_STATES = "('waiting', 'pending', 'claimed', 'working')";
@@ -237,7 +238,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     const busy = await request().input('from', sql.Int, from).input('person', sql.NVarChar(191), person.id).query<{ working: number }>(WORKING_FOR_OTHERS);
     if (busy.recordset[0].working > 0) throw new TalkError('Este agente está respondiendo a otro agente. Intente después.', 403);
 
-    const { general, pair, now } = await permissionsOf(request, from, to, settings);
+    const { general, pair, now } = await permissionsOf(request, from, to);
     const limits = limitsOf(general, pair, ask.topic, ask.company, now);
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
     if (route !== 'direct') await requireTriesLeft(request, from, ask.idMessage);
@@ -247,8 +248,8 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
           (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message AND NOT ${REFUSED_TRY}) AS message
         FROM dbo.agent_talk_request
         WHERE id_from = @from AND created_at >= ${TODAY} AND NOT ${REFUSED_TRY};`);
-    // A general permission exists to consult several agents for one message.
-    const perMessage = limits.some((limit) => limit.scope === 'agent') ? settings.generalPerMessage : MAX_PER_MESSAGE;
+    // A line for all the topics exists to consult several agents for one message.
+    const perMessage = pair?.allTopics && routeOf(general, pair, ANY_TOPIC, null, now) === 'direct' ? settings.generalPerMessage : MAX_PER_MESSAGE;
     if (used.recordset[0].message >= perMessage) throw new TalkError(`Un mensaje permite ${perMessage} preguntas a otros agentes.`, 429);
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
@@ -320,11 +321,11 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
     const names = await request().input('from', sql.Int, x.id_from).input('to', sql.Int, idTo).input('person', sql.NVarChar(191), x.id_person).query<{ from: string; name: string; to: string; active: number }>(`
       SELECT f.code AS [from], f.display_name AS name, t.code AS [to], (SELECT COUNT(*) FROM dbo.[user] WHERE id = @person AND isActive = 1) AS active
       FROM dbo.agent f CROSS JOIN dbo.agent t WHERE f.id_agent = @from AND t.id_agent = @to AND f.is_active = 1;`);
-    const { general, pair, now } = await permissionsOf(request, x.id_from, idTo, settings);
+    const { general, pair, now } = await permissionsOf(request, x.id_from, idTo);
     const route = routeOf(general, pair, x.topic, x.company, now);
     const refused = refusedNow(x.route, x.topic, route) ? route : !names.recordset[0]?.active || !x.question ? 'person' : null;
     if (refused) {
-      await finishQuestion(idTo, Number(x.id), x.token, { refused }, settings);
+      await finishQuestion(idTo, Number(x.id), x.token, { refused });
       return null;
     }
     const n = names.recordset[0];
@@ -353,12 +354,12 @@ export async function acknowledgeQuestion(idTo: number, id: number, token: strin
 export type Outcome = { answer: string } | { refused: string } | { failed: true };
 
 /** Why this question lost its permission while the agent worked, or null. The rule is the one of the delivery. */
-async function lostPermission(request: Request, idTo: number, id: number, settings: TalkSettings): Promise<Route | null> {
+async function lostPermission(request: Request, idTo: number, id: number): Promise<Route | null> {
   const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).query<{ asker: number; topic: string; company: string | null; route: string }>(
     'SELECT id_from AS asker, topic, company, route FROM dbo.agent_talk_request WHERE id_request = @id AND id_to = @to;');
   const x = r.recordset[0];
   if (!x) return null;
-  const { general, pair, now } = await permissionsOf(request, x.asker, idTo, settings);
+  const { general, pair, now } = await permissionsOf(request, x.asker, idTo);
   const route = routeOf(general, pair, x.topic, x.company, now);
   return refusedNow(x.route, x.topic, route) ? route : null;
 }
@@ -367,9 +368,9 @@ async function lostPermission(request: Request, idTo: number, id: number, settin
 const refusedNow = (asked: string, topic: string, now: Route) => now === 'blocked' || (now !== 'direct' && (asked === 'direct' || isExplicit(topic)));
 
 /** The same token again gives true: the agent did not receive the first confirmation. */
-export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome, settings: TalkSettings): Promise<boolean> {
+export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome): Promise<boolean> {
   return run(async (request) => {
-    const lost = 'answer' in given ? await lostPermission(request, idTo, id, settings) : null;
+    const lost = 'answer' in given ? await lostPermission(request, idTo, id) : null;
     const outcome: Outcome = lost ? { refused: lost } : given;
     const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
@@ -484,7 +485,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (!card.is_open) throw new TalkError('Esta autorización ya se decidió o venció.', 409);
     // eslint-disable-next-line security/detect-possible-timing-attacks -- a public digest of the text, not a secret
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
-    const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to, settings);
+    const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
     if (choice !== 'no' && (closed || refusedNow('card', card.topic, routeOf(general, pair, card.topic, card.company, now)))) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
     if (choice === 'always') {
@@ -501,10 +502,13 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
   });
 }
 
-async function writePermission(request: Request, idFrom: number, idTo: number | null, next: Omit<Permission, 'idTo'>, actor: string, idCard: number | null): Promise<void> {
+export async function writePermission(request: Request, idFrom: number, idTo: number | null, next: Omit<Permission, 'idTo'>, actor: string, idCard: number | null, seen?: { permission: unknown }): Promise<void> {
   const base = () => request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).input('actor', sql.NVarChar(255), actor.slice(0, 255));
   const same = 'id_from = @from AND (id_to = @to OR (id_to IS NULL AND @to IS NULL))';
   const old = await base().query<PermissionRow>(`SELECT id_to, is_blocked, all_topics, topics_json, max_per_day, ${iso('ends_at')} AS ends_at FROM dbo.agent_talk_permission WHERE ${same};`);
+  if (seen && !isSamePermission(old.recordset[0] ? toPermission(old.recordset[0]) : null, seen.permission)) {
+    throw new TalkError('Otra persona cambió este permiso. Recargue la página para ver los cambios.', 409);
+  }
   await base().input('blocked', sql.Bit, next.blocked).input('all', sql.Bit, next.allTopics).input('topics', sql.NVarChar(2000), JSON.stringify(next.topics)).input('limit', sql.Int, next.maxPerDay)
     .input('ends', sql.VarChar(23), next.endsAt?.slice(0, 23) ?? null).input('card', sql.BigInt, idCard)
     .input('before', sql.NVarChar(3000), old.recordset[0] ? JSON.stringify(toPermission(old.recordset[0])) : null).input('after', sql.NVarChar(3000), JSON.stringify(next)).query(`
@@ -516,8 +520,13 @@ async function writePermission(request: Request, idFrom: number, idTo: number | 
       INSERT INTO dbo.agent_talk_log (id_from, id_to, before_json, after_json, id_card, changed_by) VALUES (@from, @to, @before, @after, @card, @actor);`);
 }
 
-export async function savePermission(input: PermissionInput, actor: string): Promise<void> {
+/** Everything that changes a line takes this lock first, so the chart and the list of permissions never write over each other. */
+export const CHART_LOCK = 'chart';
+
+/** `seen`: the permission that the person had on the screen, or null. The locks are already taken when it is compared. */
+export async function savePermission(input: PermissionInput, seen: unknown, actor: string): Promise<void> {
   await inTransaction(async (request) => {
+    await lockTalks(request, CHART_LOCK);
     const r = await request().input('from', sql.NVarChar(60), input.from).input('to', sql.NVarChar(60), input.to)
       .query<{ id: number; code: string }>('SELECT id_agent AS id, code FROM dbo.agent WHERE is_active = 1 AND code IN (@from, @to);');
     const id = (code: string) => r.recordset.find((a) => a.code === code)?.id;
@@ -525,11 +534,11 @@ export async function savePermission(input: PermissionInput, actor: string): Pro
     const to = input.to === null ? null : id(input.to);
     if (from === undefined || to === undefined) throw new TalkError('Ese agente no está activo.', 404);
     await lockAsker(request, from);
-    await writePermission(request, from, to, input, actor, null);
+    await writePermission(request, from, to, input, actor, null, { permission: seen });
   });
 }
 
-/** Permissions with their last use. */
+/** Permissions with their last use. The row of every agent only blocks, so without a block there is nothing to show. */
 export async function listPermissions() {
   return run(async (request) => {
     const r = await request().query(`
@@ -537,7 +546,8 @@ export async function listPermissions() {
         ${iso('p.ends_at')} AS ends_at, p.changed_by AS changedBy, ${iso('p.changed_at')} AS changedAt,
         (SELECT ${iso('MAX(r.created_at)')} FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to)) AS lastUse,
         (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_from = p.id_from AND (p.id_to IS NULL OR r.id_to = p.id_to) AND r.created_at >= ${TODAY}) AS today
-      FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to ORDER BY f.display_name, t.display_name;`);
+      FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to
+      WHERE p.id_to IS NOT NULL OR p.is_blocked = 1 ORDER BY f.display_name, t.display_name;`);
     return r.recordset.map((x) => {
       const { idTo: _omit, ...permission } = toPermission(x);
       return { from: x.from as string, fromName: x.fromName as string, to: x.to as string | null, toName: x.toName as string | null, ...permission, changedBy: x.changedBy as string, changedAt: x.changedAt as string, lastUse: x.lastUse as string | null, today: x.today as number };
@@ -546,12 +556,12 @@ export async function listPermissions() {
 }
 
 /** What an agent may ask. */
-export async function permissionsFrom(idFrom: number, settings: TalkSettings): Promise<Array<Permission & { to: string | null }>> {
+export async function permissionsFrom(idFrom: number): Promise<Array<Permission & { to: string | null }>> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query(`
-      SELECT p.id_to, f.code AS from_code, t.code AS [to], p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
-      FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to WHERE p.id_from = @from;`);
-    return r.recordset.filter((x) => x.id_to !== null || generalFor(toPermission(x), x.from_code, settings.generalAgents))
+      SELECT p.id_to, t.code AS [to], p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
+      FROM dbo.agent_talk_permission p LEFT JOIN dbo.agent t ON t.id_agent = p.id_to WHERE p.id_from = @from;`);
+    return r.recordset.filter((x) => x.id_to !== null || generalFor(toPermission(x)))
       .map((x) => ({ ...toPermission(x), to: x.to as string | null }));
   });
 }

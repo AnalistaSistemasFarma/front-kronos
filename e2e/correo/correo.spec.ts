@@ -873,4 +873,31 @@ test.describe('Correo · con sesión y Graph simulado', () => {
     await expect(raiz).toHaveCSS('overflow-x', 'auto');
     if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/19-correo-tablas-movil.png` });
   });
+
+  test('images of Outlook with a fixed limit fit the phone and keep their shape', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await simular(page);
+    await page.goto('/process/correo');
+    const src = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1000;
+      canvas.height = 1500;
+      canvas.getContext('2d')!.fillRect(0, 0, 1000, 1500);
+      return canvas.toDataURL('image/png');
+    });
+    const body = `<div><img src="${src}" style="max-width:786px"></div><div><img src="${src}" width="408" height="147" style="width:408.824px; height:147px; max-width:648px"></div>`;
+    const withImages = { ...hilo, mensajes: [{ ...hilo.mensajes[0], leido: true, remotasBloqueadas: 0, adjuntos: [], html: sanitizeEmailHtml(body, { bloquesEstilo: true }).html }] };
+    await page.route('**/api/correo/hilo?**', (r) => r.fulfill({ json: { hilo: withImages } }));
+    await page.getByTestId('correo-fila').first().click();
+    const frame = page.getByTestId('correo-hilo').frameLocator('iframe');
+    const sizes = () =>
+      frame.locator('.correo-raiz').evaluate((root) => ({
+        overflow: root.scrollWidth - root.clientWidth,
+        ratios: [...root.querySelectorAll('img')].map((i) => Math.round((i.clientWidth / i.clientHeight) * 100) / 100),
+      }));
+    await expect.poll(sizes).toEqual({ overflow: 0, ratios: [0.67, 2.78] });
+    if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/20-mail-images-phone.png` });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect.poll(() => frame.locator('img').first().evaluate((i) => i.clientWidth)).toBe(786);
+  });
 });

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, covered, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
+  addPage, agentsWithout, authorizedBy, cardsFor, changeOf, companiesText, deadline, duration, exchangeGroups, exchangeNotes, exchangeReason, exchangeTitle, flipped, formOf, matches, moment, permissionGroups, permissionNotes, readForm, timeline, toldText, toggleTopic, withoutNote,
   type Exchange, type TalkCardDto, type TalkPermission, type TalkQuestion, type TalkReport, type TalksData,
 } from '../view';
 
 const NOW = new Date('2026-12-30T16:00:00Z'); // 11:00 in Bogota
-const agent = (code: string, more = {}) => ({ code, name: code.toUpperCase(), avatarUrl: null, avatarVersion: null, canReceive: true, canHoldGeneral: false, ...more });
+const agent = (code: string, more = {}) => ({ code, name: code.toUpperCase(), avatarUrl: null, avatarVersion: null, canReceive: true, ...more });
 const topics = [{ id: 'sales', label: 'Ventas', byCompany: true }, { id: 'stock', label: 'Inventario', byCompany: true }, { id: 'cases', label: 'Casos', byCompany: false }];
 const permission = (more: Partial<TalkPermission> = {}): TalkPermission => ({
   from: 'a', fromName: 'A', to: 'b', toName: 'B', blocked: false, allTopics: false, topics: [{ topic: 'sales', companies: ['X'] }], maxPerDay: 20, today: 0, endsAt: '2027-03-01T04:59:59.000Z', lastUse: null, changedBy: 'Admin', changedAt: '2026-12-29T15:00:00Z', ...more,
 });
-const general = permission({ to: null, toName: null, allTopics: true, topics: [], endsAt: null });
-const data = (permissions: TalkPermission[]): TalksData => ({ agents: [agent('a', { canHoldGeneral: true, canReceive: false }), agent('b'), agent('c')], topics, companies: ['X', 'Y'], permissions, questions: [], reports: [], canReadTexts: false, timeoutSeconds: 180 });
+const closed = permission({ to: null, toName: null, blocked: true, topics: [], endsAt: null });
+const data = (permissions: TalkPermission[]): TalksData => ({ agents: [agent('a', { canReceive: false }), agent('b'), agent('c')], topics, companies: ['X', 'Y'], permissions, questions: [], reports: [], canReadTexts: false, canEdit: true, timeoutSeconds: 180 });
 const question = (id: number, at: string, more: Partial<TalkQuestion> = {}): TalkQuestion => ({
   id, at, from: 'a', fromName: 'A', to: 'b', toName: 'B', person: 'Person One', topic: 'sales', topicLabel: 'Ventas', company: 'X', status: 'answered', result: null, route: 'direct', seconds: 9, decision: null, decidedBy: null, decidedAt: null, ...more,
 });
@@ -35,9 +35,9 @@ describe('text helpers', () => {
 });
 
 describe('permissions', () => {
-  it('counts the exceptions of a general permission', () => {
-    const [group] = permissionGroups(data([permission({ blocked: true, topics: [], endsAt: null }), general]), 'asks', '', NOW);
-    expect(group).toMatchObject({ title: 'A pregunta a', count: '1 excepción' });
+  it('shows the block of every agent first, and counts what is active', () => {
+    const [group] = permissionGroups(data([permission(), closed]), 'asks', '', NOW);
+    expect(group).toMatchObject({ title: 'A pregunta a', count: '1 de 2 activos' });
     expect(group.rows[0].to).toBeNull();
     expect(permissionGroups(data([permission()]), 'answers', '', NOW)[0].title).toBe('B responde a');
   });
@@ -48,10 +48,11 @@ describe('permissions', () => {
     expect(permissionNotes(permission({ blocked: true }), NOW)[0].text).toBe('Bloqueado');
   });
   it('lists the agents without permissions and says why one cannot answer', () => {
-    const d = data([general]);
+    const d = data([closed]);
     expect(agentsWithout(d, 'asks', '').map((x) => x.code)).toEqual(['b', 'c']);
-    expect(withoutNote(d, d.agents[0], 'answers', NOW)).toBe('Protegido. Nadie puede preguntarle');
-    expect(withoutNote(d, d.agents[1], 'answers', NOW)).toBe('Solo responde a A');
+    expect(withoutNote(d.agents[0], 'answers', true)).toBe('Protegido. Nadie puede preguntarle');
+    expect(withoutNote(d.agents[1], 'answers', true)).toBe('Agregar permiso');
+    expect(withoutNote(d.agents[1], 'answers', false)).toBe('Sin permisos');
   });
   it('a topic switch never gives more companies than the person sees', () => {
     expect(toggleTopic(permission().topics, topics[1], topics)).toEqual([{ topic: 'sales', companies: ['X'] }, { topic: 'stock', companies: ['X'] }]);
@@ -59,33 +60,32 @@ describe('permissions', () => {
     expect(toggleTopic([{ topic: 'sales', companies: ['X'] }, { topic: 'other', companies: null }], topics[0], topics)).toEqual([{ topic: 'other', companies: null }]);
     expect(companiesText(permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'stock', companies: null }] }), topics, (c) => c)).toBe('Cambia según el tema');
   });
-  it('a topic with its own permission shows under the general one, and unblocking does not open it again', () => {
+  it('a topic with its own permission shows beside all topics, and unblocking does not open it again', () => {
     const catalog = [...topics, { id: 'notes', label: 'Notas', byCompany: false, explicit: true }];
-    const own = permission({ topics: [{ topic: 'sales', companies: ['X'] }, { topic: 'notes', companies: null }] });
-    expect(permissionNotes(own, NOW, true, catalog)[0].text).toBe('Todos los temas, y notas. Sin usar');
-    expect(permissionNotes({ ...own, endsAt: null }, NOW, true, catalog)[0].text).toBe('Todos los temas. Sin usar');
-    for (const under of [true, false]) expect(flipped({ ...own, blocked: true }, NOW, under, catalog)).toMatchObject({ blocked: false, topics: [{ topic: 'sales', companies: ['X'] }] });
-    expect(flipped(own, NOW, false, catalog)).toMatchObject({ blocked: true, topics: own.topics });
+    const own = permission({ allTopics: true, topics: [{ topic: 'notes', companies: null }] });
+    expect(permissionNotes(own, NOW, catalog)[0].text).toBe('Todos los temas, y notas. Sin usar');
+    expect(permissionNotes({ ...own, endsAt: null }, NOW, catalog)[0].text).toBe('Todos los temas. Sin usar');
+    expect(flipped({ ...own, blocked: true }, NOW, catalog)).toMatchObject({ blocked: false, allTopics: true, topics: [] });
+    expect(flipped({ ...own, allTopics: false, blocked: true }, NOW, catalog)).toBeNull();
+    expect(flipped(own, NOW, catalog)).toMatchObject({ blocked: true, topics: own.topics });
   });
-  it('unblocks in one step only when no date is needed', () => {
-    const blocked = permission({ blocked: true, topics: [], endsAt: null });
-    expect(flipped(blocked, NOW)).toBeNull();
-    expect(covered(blocked, [general, blocked], NOW)).toBe(true);
-    expect(covered(blocked, [{ ...general, blocked: true }], NOW)).toBe(false);
-    expect(flipped(blocked, NOW, true)).toMatchObject({ blocked: false, topics: [], endsAt: '2027-12-31T04:59:59.000Z' });
+  it('unblocks in one step only when something stays open', () => {
+    expect(flipped(permission({ blocked: true, topics: [], endsAt: null }), NOW)).toBeNull();
+    expect(flipped(permission({ blocked: true, allTopics: true, topics: [], endsAt: null }), NOW)).toMatchObject({ blocked: false, allTopics: true });
+    expect(flipped({ ...closed, allTopics: true }, NOW)).toMatchObject({ to: null, blocked: false, allTopics: false, topics: [], endsAt: null });
     expect(flipped(permission(), NOW)).toEqual({ ...changeOf(permission()), blocked: true });
   });
 });
 
 describe('form', () => {
   it('names every field that is missing', () => {
-    const result = readForm({ from: '', to: '', topics: [], company: '', perDay: '0', until: '' }, null, data([]), NOW);
-    expect('errors' in result && Object.keys(result.errors).sort()).toEqual(['from', 'perDay', 'to', 'topics', 'until']);
+    const result = readForm({ from: '', to: '', allTopics: false, topics: [], company: '', perDay: '0', until: '' }, null, data([]), NOW);
+    expect('errors' in result && Object.keys(result.errors).sort()).toEqual(['from', 'perDay', 'to', 'topics']);
   });
   it('asks for the company only when a topic uses one', () => {
-    const form = { ...formOf(null, topics, NOW, 'b'), to: 'c', topics: ['sales'] };
+    const form = { ...formOf(null, topics, NOW, 'b'), to: 'c', allTopics: false, topics: ['sales'] };
     expect(readForm(form, null, data([]), NOW)).toEqual({ errors: { company: 'Elija la empresa.' } });
-    expect(readForm({ ...form, company: 'X' }, null, data([]), NOW)).toMatchObject({ change: { from: 'b', to: 'c', topics: [{ topic: 'sales', companies: ['X'] }], allTopics: false, maxPerDay: 20 } });
+    expect(readForm({ ...form, company: 'X' }, null, data([]), NOW)).toMatchObject({ change: { from: 'b', to: 'c', allTopics: false, topics: [{ topic: 'sales', companies: ['X'] }], maxPerDay: 20 } });
     expect(readForm({ ...form, topics: ['cases'] }, null, data([]), NOW)).toMatchObject({ change: { topics: [{ topic: 'cases', companies: null }] } });
   });
   it('keeps the companies of each topic, and refuses a pair that exists', () => {
@@ -95,8 +95,8 @@ describe('form', () => {
     expect(readForm(form, mixed, data([mixed]), NOW)).toMatchObject({ change: { topics: mixed.topics } });
     expect(readForm(form, null, data([mixed]), NOW)).toMatchObject({ errors: { to: expect.stringContaining('ya existe') } });
   });
-  it('a general permission needs neither topics nor a date', () => {
-    expect(readForm({ from: 'a', to: '*', topics: [], company: '', perDay: '50', until: '' }, null, data([]), NOW)).toEqual({ change: { from: 'a', to: null, blocked: false, allTopics: true, topics: [], maxPerDay: 50, endsAt: null } });
+  it('all topics need neither topics nor a date', () => {
+    expect(readForm({ from: 'a', to: 'b', allTopics: true, topics: [], company: '', perDay: '50', until: '' }, null, data([]), NOW)).toEqual({ change: { from: 'a', to: 'b', blocked: false, allTopics: true, topics: [], maxPerDay: 50, endsAt: null } });
   });
 });
 

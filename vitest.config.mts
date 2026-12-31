@@ -73,6 +73,8 @@ export default defineConfig({
       // `app/api/ui-fonts/**`: files of the interface fonts (session, closed list, cache headers, 2026-12-30).
       'app/api/ui-fonts/**/*.test.ts',
       'components/sgc/**/*.test.ts',
+      // `components/ui/**`: saved interface preferences (2026-12-30).
+      'components/ui/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',
       'components/formacion/**/*.test.ts',

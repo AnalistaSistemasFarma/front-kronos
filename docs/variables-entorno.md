@@ -56,11 +56,11 @@ Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el
 
 - `AGENT_TALKS`: `on` enciende la función.
 - `AGENT_TALKS_PROTECTED`: códigos de los agentes que nadie puede consultar, separados por comas. `none` indica que no hay ninguno.
-- `AGENT_TALKS_GENERAL`: códigos de los agentes que pueden tener un permiso para preguntar a todos. Sin la variable, ninguno.
+- `AGENT_TALKS_EDITORS`: ids de los administradores que cambian la jerarquía, las líneas y los permisos. Máximo dos. Sin la variable, o con más de dos, nadie los cambia. Los demás administradores solo los ven.
 - `AGENT_TALKS_PEOPLE`: ids de los usuarios que pueden usar la función. Sin la variable, nadie.
 - `AGENT_TALKS_TEXT_READERS`: ids de los administradores que leen los textos en la auditoría. Máximo dos. Sin la variable, o con más de dos, nadie.
 - `AGENT_TALKS_TEXT_DAYS` (90) y `AGENT_TALKS_TIMEOUT_SECONDS` (180): retención de los textos y plazo para responder. Máximos: 90 días y 240 segundos.
-- `AGENT_TALKS_GENERAL_PER_MESSAGE` (10): preguntas por mensaje de una persona cuando el agente tiene permiso para preguntar a todos. Entre 3 y 20. Con otro permiso el límite es 3. Los límites diarios se conservan.
+- `AGENT_TALKS_GENERAL_PER_MESSAGE` (10): preguntas por mensaje de una persona cuando la línea permite todos los temas. Entre 3 y 20. Con temas elegidos el límite es 3. Los límites diarios se conservan.
 - `AGENT_TALKS_REPORTS`: agentes que reciben reportes y quién puede reportarles, por id de usuario. Formato `codigo:id1,id2;otro:id3`. Para abrir una sola dirección, use `origen>destino:id1`. Sin la variable, ninguno.
 - `AGENT_TALKS_REPORT_READERS`: operadores que reciben el aviso en el chat de cada agente, con el mismo formato `codigo:id1,id2`. Es obligatoria para que alguien reciba y lea los reportes: sin una entrada para el agente o con una entrada mal escrita, nadie. El máximo es dos personas en total, contando todas las entradas. Con más de dos, nadie recibe reportes de ningún agente.
 - `AGENT_TALKS_REPORT_PUSH`: `all` envía una notificación al celular por cada aviso. Sin la variable, solo por los urgentes. El texto de la notificación es fijo.
@@ -68,6 +68,8 @@ Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el
 - `AGENT_TALKS_REPORTS_PER_DAY` (10), `AGENT_TALKS_REPORT_LENGTH` (2000) y `AGENT_TALKS_REPORT_HOUR` (17): reportes por persona y día, caracteres por reporte y hora de Bogotá del resumen diario. Un reporte urgente se avisa de inmediato.
 
 El aviso de reportes en el chat requiere el SQL `prisma/manual/2026-12-30-agent-report-notices-TEST.sql`. Ejecute el SQL antes de subir el código. Sin esas tablas, los reportes se avisan como antes. Al instalar, cada reporte de los últimos 3 días que conserve su texto se avisa una vez más a cada operador, en grupos de hasta 20, aunque el agente ya lo hubiera avisado. El primer reporte se avisa de inmediato y los siguientes se agrupan cada 2 minutos. El mensaje del chat guarda solo una referencia; el texto vive en la tabla de reportes y se borra con ella.
+
+El organigrama requiere el SQL `prisma/manual/2026-12-31-agent-org-chart-TEST.sql`. Ejecute el SQL antes de subir el código. Desde esa versión solo una línea entre dos agentes permite preguntar: la fila para todos los agentes ya no abre nada, solo bloquea, y la variable `AGENT_TALKS_GENERAL` ya no se lee. El límite diario es de cada línea, no de cada agente. Para volver atrás, suba primero el código anterior y después ejecute `prisma/manual/2026-12-31-agent-org-chart-rollback.sql`. Ese script no devuelve el permiso general y cierra las líneas con todos los temas. Su encabezado explica cómo dar el permiso general otra vez a mano.
 
 El planificador borra cada hora los textos vencidos, también con la función apagada.
 

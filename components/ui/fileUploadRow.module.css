@@ -25,21 +25,21 @@
 }
 
 .title {
-  font-size: 1rem;
+  font-size: var(--phone-fs-name);
   font-weight: max(500, var(--fw-body, 400));
   overflow-wrap: anywhere;
 }
 
 .name {
   overflow: hidden;
-  font-size: 0.9375rem;
+  font-size: var(--phone-fs-body);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .hint {
   color: var(--app-text-muted, var(--foreground));
-  font-size: 0.875rem;
+  font-size: var(--phone-fs-meta);
 }
 
 .row[data-error] .hint,
@@ -51,7 +51,7 @@
 .error {
   margin: 0;
   padding: 0 0 12px;
-  font-size: 0.9375rem;
+  font-size: var(--phone-fs-body);
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
@@ -63,7 +63,7 @@
   background: transparent;
   color: var(--phone-accent, var(--mantine-primary-color-filled));
   cursor: pointer;
-  font-size: 0.9375rem;
+  font-size: var(--phone-fs-body);
   font-weight: var(--fw-strong, 600);
 }
 

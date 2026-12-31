@@ -6,7 +6,7 @@
  * receive it from the server. Files always come from SynerLink (`/api/ui-fonts`), never from
  * Google.
  */
-import { applyFontToDocument, FONTS, isValidFontKey, resolveFontStack, SYSTEM_STACK } from './fonts';
+import { applyFontToDocument, FONT_STORAGE_KEY, FONTS, isValidFontKey, resolveFontStack, SYSTEM_STACK } from './fonts';
 import { levelsFor, nearestLevel, parseFontKey, scaleFor, weightsFromMask, type FontLevel } from './fontWeights';
 
 export interface FontPaint {
@@ -127,12 +127,32 @@ export function readStoredPaint(key: string): FontPaint | null {
   }
 }
 
+/** After a sign out nothing is stored until the next page load: a font still loading would write it again. */
+let signedOut = false;
+
+/** Keeps the choice for the next visit. */
+export function storeFontKey(key: string): void {
+  if (!signedOut) localStorage.setItem(FONT_STORAGE_KEY, key);
+}
+
 /** Keeps the font for the next first paint. */
 export function storePaint(paint: FontPaint): void {
+  if (signedOut) return;
   try {
     localStorage.setItem(FONT_PAINT_STORAGE_KEY, JSON.stringify(paint));
   } catch {
     // Storage full or blocked: the font is applied anyway, only later on the next visit.
+  }
+}
+
+/** Sign out: the next person on this computer does not get the font of the previous one. */
+export function clearStoredFont(): void {
+  signedOut = true;
+  try {
+    localStorage.removeItem(FONT_STORAGE_KEY);
+    localStorage.removeItem(FONT_PAINT_STORAGE_KEY);
+  } catch {
+    // Storage blocked: nothing was kept.
   }
 }
 

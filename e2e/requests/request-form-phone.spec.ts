@@ -267,6 +267,7 @@ test.describe('computer', () => {
     // Without text it closes as before.
     await expect(dialog).toHaveCount(0);
     await page.getByRole('button', { name: 'Crear Nueva Solicitud' }).click();
+    await pick(page, 'concepto', 'Concepto jurídico');
     await dialog.getByLabel('Asunto').fill('No se pierde');
     await page.mouse.click(8, 450);
     await expect(dialog.getByLabel('Asunto')).toHaveValue('No se pierde');

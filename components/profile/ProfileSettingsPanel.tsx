@@ -131,6 +131,12 @@ export default function ProfileSettingsPanel({
   fill?: boolean;
 }) {
   const { data: session, update } = useSession();
+  // NextAuth's update does nothing when it was taken while the session was loading: use the latest.
+  const latestUpdate = useRef(update);
+  useEffect(() => {
+    latestUpdate.current = update;
+  }, [update]);
+  const refreshSession = () => latestUpdate.current();
   const passwordRules = usePasswordPolicyRules(Boolean(session));
   const [active, setActive] = useState<ProfileSectionKey>(initialSection);
   const [query, setQuery] = useState('');
@@ -314,7 +320,7 @@ export default function ProfileSettingsPanel({
 
   const persistAppearance = async (fields: AppearanceFields) => {
     // The JWT is read again so navigating/reloading does not bring back the old session theme.
-    const result = await saveAppearance(fields, update);
+    const result = await saveAppearance(fields, refreshSession);
     if (result.ok) {
       setErrorMessage('');
       setSuccessMessage('Apariencia actualizada');
@@ -334,7 +340,7 @@ export default function ProfileSettingsPanel({
 
   /** The font is already in sight. A notice above would move the list under the finger: FontSection tells a failure. */
   const handleFontSave = async (key: string) => {
-    const { ok } = await saveAppearance({ uiFont: key }, update);
+    const { ok } = await saveAppearance({ uiFont: key }, refreshSession);
     if (ok) {
       setErrorMessage('');
       setSuccessMessage('');
