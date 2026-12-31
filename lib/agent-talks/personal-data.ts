@@ -44,7 +44,9 @@ const END = /[;?!¿¡]|\.(?= |$)/;
 
 /** Lower case without accents. The length does not change, so the positions agree. */
 const fold = (text: string) => Array.from({ length: text.length }, (_, i) => text[i].normalize('NFD')[0].toLowerCase()[0]).join('');
-const clean = (raw: string) => raw.normalize('NFKC').replace(/[\p{M}\p{Cf}]/gu, '').replace(/\s+/g, ' ').replace(SPACED, (m) => m.replace(/[ .\-_]/g, '')).replace(INITIAL, '');
+/** The lines are joined later, so the line with the person of this area keeps its limits. */
+const SAFETY_LINE = /^[^\n]*seguridad del paciente[ *_]*:[^\n]*$/gim;
+const clean = (raw: string) => raw.normalize('NFKC').replace(/[\p{M}\p{Cf}]/gu, '').replace(SAFETY_LINE, '. $& .').replace(/\s+/g, ' ').replace(SPACED, (m) => m.replace(/[ .\-_]/g, '')).replace(INITIAL, '');
 
 /** What a word is: a company, the name of a person, or one unknown capitalized word after "de" or "a". */
 type Kind = 'company' | 'name' | 'one' | '';
@@ -286,7 +288,7 @@ const PATIENT = every(String.raw`\b(?:pacientes?|pte|pcte)\b[\s:.,(\-–|"*_]{0,
 /** Customer service is also the name of an area, and a person of the area can approve a purchase. */
 const PATIENT_AREA = 'atencion al ';
 /** "Lider de seguridad del paciente: Juan Perez" gives the person of the area. */
-const PATIENT_SAFETY = pattern('\\b(?:lider|responsable|coordinador|coordinadora|jefe|jefa|referente) (?:de |del )?(?:la )?seguridad del $');
+const PATIENT_SAFETY = pattern('(?:^|[\\n.;|])[ *_-]*(?:(?:el|la) )?(?:lider|responsable|coordinador|coordinadora|jefe|jefa|referente) (?:de |del )?(?:la )?seguridad del $');
 /** The person goes first: "Juan Perez, paciente de oncologia", "Juan Perez es paciente de Bayer". */
 const IS_PATIENT = every(String.raw`(?:, ?| es (?:un |una )?| \()paciente\b`);
 const APPROVED = pattern('^ aprobo (?:la compra|el pedido|el descuento|el precio|el cupo)\\b');
@@ -299,7 +301,7 @@ const COMPACT_DATE = /^20[23]\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
 /** A number just after a person. */
 const LOOSE_NUMBER = every(String.raw`([ ,(:\-–|]{1,4})(?:identificad[oa] con (?:el )?(?:numero |no\.? )?)?(\d{1,3}(?:[.,']\d{3}){2,3}|\d{7,10})(?![\d%]| ?(?:%|pesos|cop\b|unidades))`);
 /** The number is of the document that comes just before the person: "factura de Luis Gomez 71345678". */
-const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|nota (?:credito|debito)|solicitud|remision|entrega|cotizacion|oferta|ticket|caso|radicado|guia|contrato)(?: de (?:compra|venta|entrega|servicio))?(?: (?:del|de|al|a|para|cliente|proveedor)){0,3} $`);
+const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|notas? (?:credito|debito)|solicitud|remision|entrega|cotizacion|oferta|ticket|caso|radicado|guia|contrato)(?: de (?:compra|venta|entrega|servicio))?(?: (?:del|de|al|a|para|cliente|proveedor)){0,3} $`);
 
 const AMOUNT_CELL = pattern(String.raw`^(?:\$|cop)? ?(?:\d{1,3}(?:[.,']\d{3})+(?:[.,]\d{1,2})?|\d{6,9})(?: cop)?$`, 'i');
 const PATIENT_COLUMN = pattern('\\bpacientes?\\b', 'i');
@@ -307,11 +309,11 @@ const PATIENT_COLUMN = pattern('\\bpacientes?\\b', 'i');
 const BUSINESS_COLUMN = pattern('^(?:vendedor|cliente|proveedor|comprador)', 'i');
 /** The same, unless the other columns are about pay, loans or identity. */
 const WORK_COLUMN = pattern(
-  '^(?:(?:nombres? (?:del? )?|top )(?:vendedor|cliente|proveedor|comprador)|responsable|solicitante|solicit[oó]|asesor|ejecutiv|representante|aprobad|aprob[oó]|cread|tercero|raz[oó]n social|empleado de ventas)',
+  '^(?:(?:nombres? (?:del? )?|top )(?:vendedor|cliente|proveedor|comprador)|responsable|solicitante|solicit[oó]|asesor|ejecutiv|representante|aprobad|aprob[oó]|cread|tercero|raz[oó]n social|empleado de ventas|socio de negocio)',
   'i',
 );
-const PRIVATE_COLUMN = pattern('pr[eé]stamo|anticipo|vacacion|b[aá]sico|pago|neto|salari|sueldo|bono|comisi[oó]n|devengad|deduc|n[oó]mina|embargo|documento|identi|c[eé]dula|cuenta|^n(?:[uú]mero|ro|o)?[.°º]?$|^c\\.? ?c\\.?$', 'i');
-const STAFF_COLUMN = pattern('^(?:nombres?|emplead|trabajador|colaborador|funcionari|persona)', 'i');
+const PRIVATE_COLUMN = pattern('pr[eé]stamo|anticipo|vacacion|b[aá]sico|pago|neto|salari|sueldo|bono|comisi[oó]n|devengad|deduc|n[oó]mina|embargo|documento|identi|c[eé]dula|cuenta|celular|tel[eé]fono|libranza|indemniza|incentivo|auxilio|descuento|deuda|retenci[oó]n|rodamiento|asignaci[oó]n|mensual|^(?:id|doc)\\b|^$|^n(?:[uú]mero|ro|o)?[.°º]?$|^c\\.? ?c\\.?$', 'i');
+const STAFF_COLUMN = pattern('^(?:nombres?|emplead|trabajador|colaborador|funcionari|persona|beneficiari|titular|integrante|auxiliar|operari)', 'i');
 /** The number of the row is the number of a document. */
 const DOCUMENT_COLUMN = pattern('^(?:n(?:[uú]mero|ro|o)?[.°º]? (?:de )?)?(?:la )?(?:orden|oc|op|pedido|factura|nota cr[eé]dito|solicitud|caso|ticket|remisi[oó]n|entrega|cotizaci[oó]n|oferta|radicado|gu[ií]a)\\b', 'i');
 const NUMBER_COLUMN = /^(?:n[uú]mero|n(?:ro|o)?[.°º]?|id|doc(?:umento)?|c\.? ?c\.?|)$/i;
@@ -334,9 +336,9 @@ function namesPatient(text: Reading): boolean {
   return text.find(PATIENT).some((m) => {
     const name = nameAt(text, endOf(m), !m[0].startsWith('pacientes'));
     if (name.length === 0) return false;
-    if (m[0].includes(':') && PATIENT_SAFETY.test(text.folded.slice(Math.max(m.index - 60, 0), m.index))) return false;
     const area = text.folded.endsWith(PATIENT_AREA, m.index);
     const { end } = text.words[name[name.length - 1]];
+    if (m[0].includes(':') && PATIENT_SAFETY.test(text.folded.slice(Math.max(m.index - 60, 0), m.index)) && /^[ *_]*(?:$|[\n.;|])/.test(text.folded.slice(end))) return false;
     return !(area && APPROVED.test(text.folded.slice(end, end + 40)));
   }) || text.find(IS_PATIENT).some((m) => {
     const last = text.at(m.index) - 1;
@@ -386,7 +388,7 @@ function tableOfPeople(raw: string): boolean {
     const named = cells.findIndex((cell) => isOnlyName(cell));
     if (named < 0) continue;
     const title = header[named] ?? '';
-    const isPrivate = header.some((c, column) => column !== named && PRIVATE_COLUMN.test(c));
+    const isPrivate = header.some((c, column) => column !== named && cells[column] && PRIVATE_COLUMN.test(c));
     if (BUSINESS_COLUMN.test(title) || (WORK_COLUMN.test(title) && !isPrivate)) continue;
     if (!isPrivate && !STAFF_COLUMN.test(title) && cells.some((cell, column) => /\d/.test(cell) && DOCUMENT_COLUMN.test(header![column] ?? ''))) continue;
     if (cells.some((cell, column) => cell && NUMBER_CELL.test(cell) && ofAPerson(cell) && NUMBER_COLUMN.test(header![column] ?? ''))) return true;
