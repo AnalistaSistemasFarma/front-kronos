@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
-import { IconCheck, IconCopy, IconShare2, IconSquarePlus, IconX } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconExternalLink, IconShare2, IconSquarePlus, IconX } from '@tabler/icons-react';
 import { AGENT_APP_FROM_MENU, agentAppChatPath, agentAppInstallPath } from '../../lib/agent-app/paths';
 import { agentAppPlatform, isSafariOnIos, isStandaloneWindow, type AgentAppPlatform } from '../../lib/agent-app/platform';
+import InstallOnAndroid from './InstallOnAndroid';
+import Step from './Step';
 import css from './agentApp.module.css';
 
 interface Props {
@@ -13,27 +15,25 @@ interface Props {
   appName: string;
   iconSrc: string;
   initialPlatform: AgentAppPlatform;
-}
-
-function Step({ number, icon, hint, children }: { number: number; icon: ReactNode; hint?: string; children: ReactNode }) {
-  return (
-    <li className={css.step}>
-      <span className={css.stepNumber} aria-hidden>
-        {number}
-      </span>
-      <span className={css.stepText}>
-        {children}
-        {hint && <span className={css.stepHint}>{hint}</span>}
-      </span>
-      <span className={css.stepIcon} aria-hidden>
-        {icon}
-      </span>
-    </li>
-  );
+  /** The page is on the second address: the only one where Android can install the app of an agent. */
+  onAgentHost: boolean;
+  /** This page on the second address, or null when the installation does not have one. */
+  androidUrl: string | null;
+  /** Chat of the agent in the main app. */
+  closeHref: string;
 }
 
 /** Page `/a/<code>/install`: how to leave the chat of one agent on the home screen. */
-export default function InstallAgentApp({ code, displayName, appName, iconSrc, initialPlatform }: Props) {
+export default function InstallAgentApp({
+  code,
+  displayName,
+  appName,
+  iconSrc,
+  initialPlatform,
+  onAgentHost,
+  androidUrl,
+  closeHref,
+}: Props) {
   const [platform, setPlatform] = useState(initialPlatform);
   const [safari, setSafari] = useState(true);
   const [insideMainApp, setInsideMainApp] = useState(false);
@@ -50,13 +50,16 @@ export default function InstallAgentApp({ code, displayName, appName, iconSrc, i
     }
     // The iPhone may save the address on screen as the start page, so it must not carry the parameter.
     if (fromMenu) window.history.replaceState(null, '', agentAppInstallPath(code));
-    setPlatform(agentAppPlatform(navigator.userAgent, navigator.maxTouchPoints));
+    const phone = agentAppPlatform(navigator.userAgent, navigator.maxTouchPoints);
+    setPlatform(phone);
+    // Inside the installed main app Android never offers another app: there the person opens the browser.
+    if (phone === 'android' && !onAgentHost && androidUrl && !isStandaloneWindow()) window.location.replace(androidUrl);
     setSafari(isSafariOnIos(navigator.userAgent));
-  }, [chatPath, code]);
+  }, [androidUrl, chatPath, code, onAgentHost]);
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(new URL(agentAppInstallPath(code), window.location.origin).href);
+      await navigator.clipboard.writeText(platform === 'android' && androidUrl ? androidUrl : new URL(agentAppInstallPath(code), window.location.origin).href);
       setCopyState('copied');
     } catch {
       setCopyState('failed');
@@ -65,12 +68,13 @@ export default function InstallAgentApp({ code, displayName, appName, iconSrc, i
 
   const copyButton = (
     <>
-      <button type='button' className={css.primary} onClick={copyLink}>
+      <button type='button' className={platform === 'android' ? css.secondary : css.primary} onClick={copyLink}>
         {copyState === 'copied' ? <IconCheck size={20} aria-hidden /> : <IconCopy size={20} aria-hidden />}
         {copyState === 'copied' ? 'Enlace copiado' : 'Copiar enlace'}
       </button>
       <p className={css.note} role='status'>
         {copyState === 'copied' && platform === 'ios' && 'Ahora abra Safari y péguelo en la barra de direcciones.'}
+        {copyState === 'copied' && platform === 'android' && 'Ahora abra Chrome y péguelo en la barra de direcciones.'}
         {copyState === 'failed' && 'No se pudo copiar. Intente de nuevo.'}
       </p>
     </>
@@ -108,7 +112,20 @@ export default function InstallAgentApp({ code, displayName, appName, iconSrc, i
       </>
     );
   } else if (platform === 'android') {
-    content = <p className={css.text}>Por ahora, esta app solo se puede instalar en iPhone.</p>;
+    content = onAgentHost ? (
+      <InstallOnAndroid displayName={displayName} />
+    ) : androidUrl ? (
+      <>
+        <p className={css.text}>En Android, la instalación se hace desde el navegador. La primera vez, inicie sesión allí.</p>
+        <a className={css.primary} href={androidUrl} target='_blank' rel='noopener'>
+          <IconExternalLink size={20} aria-hidden />
+          Continuar en el navegador
+        </a>
+        {copyButton}
+      </>
+    ) : (
+      <p className={css.text}>La instalación en Android todavía no está disponible.</p>
+    );
   } else {
     content = (
       <>
@@ -123,7 +140,7 @@ export default function InstallAgentApp({ code, displayName, appName, iconSrc, i
       <div className={css.titleRow}>
         <h1 className={css.title}>Instalar app de {displayName}</h1>
         {/* Full page load: the chat takes the whole screen and changes the page around it. */}
-        <a className={css.close} href={`/process/chat?agent=${encodeURIComponent(code)}`} aria-label={`Cerrar y volver al chat con ${displayName}`}>
+        <a className={css.close} href={closeHref} aria-label={`Cerrar y volver al chat con ${displayName}`}>
           <IconX size={24} aria-hidden />
         </a>
       </div>

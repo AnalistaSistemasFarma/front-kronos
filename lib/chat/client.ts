@@ -120,6 +120,8 @@ export interface ChatAccessDto {
   canBroadcast?: boolean;
   /** May open «Controles del agente» (to look, or to change if it is an administrator). */
   canViewAgentControls?: boolean;
+  /** Android can install the chat of one agent (lib/agent-app/origin.ts). */
+  androidAgentApps?: boolean;
   /** Solo administradores: habilita crear grupos. Igual que arriba, la reja
    *  real está en POST /api/chat/groups. */
   canCreateGroups?: boolean;

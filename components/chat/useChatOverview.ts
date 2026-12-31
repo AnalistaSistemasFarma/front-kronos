@@ -243,6 +243,8 @@ export interface ChatOverview {
   /** Si el usuario puede usar el mensaje masivo (administradores). */
   canBroadcast: boolean;
   canViewAgentControls: boolean;
+  /** Android can install the chat of one agent. */
+  androidAgentApps: boolean;
   /** Si el usuario puede crear grupos (administradores). */
   canCreateGroups: boolean;
   /** Piloto "Personas": puede INICIAR conversaciones con otras personas. */
@@ -504,6 +506,7 @@ export function useChatOverview(opciones?: {
     canUseChat: access?.canUseChat ?? false,
     canBroadcast: access?.canBroadcast ?? false,
     canViewAgentControls: access?.canViewAgentControls ?? false,
+    androidAgentApps: access?.androidAgentApps ?? false,
     canCreateGroups: access?.canCreateGroups ?? false,
     canMessagePeople: access?.canMessagePeople ?? false,
     agents: access?.agents ?? NO_AGENTS,

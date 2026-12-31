@@ -100,6 +100,7 @@ import { messageActions, noticeLabel } from '../../lib/chat/message-edit-rules';
 import { AGENT_INITIATED_BADGE } from '../../lib/chat/agent-initiated-rules';
 import { groupPositions, type GroupPosition } from '../../lib/chat/message-grouping';
 import { brandName } from '../../lib/brand/config';
+import { isAgentAppPath } from '../../lib/agent-app/paths';
 
 /**
  * GIF o STICKER de un mensaje (2026-10-20). La imagen sale SIEMPRE de la
@@ -1936,7 +1937,7 @@ export default function ChatThread({
             key={idHiloAbierto}
             conversationId={idHiloAbierto}
             onScreen={active}
-            returnHref={esHiloDirecto && agent?.code ? `/process/chat?agent=${encodeURIComponent(agent.code)}` : undefined}
+            returnHref={esHiloDirecto && agent?.code && !isAgentAppPath(window.location.pathname) ? `/process/chat?agent=${encodeURIComponent(agent.code)}` : undefined}
           />
         ) : null}
         <ChatComposer

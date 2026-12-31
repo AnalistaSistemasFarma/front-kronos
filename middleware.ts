@@ -5,6 +5,7 @@ import { BRAND_HEADER, isBrandPath } from './lib/brand/paths';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
 import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
+import { agentHostRule, isAgentAppHost, isAgentAppHostname, mainAppOrigin, mainAppUrl } from './lib/agent-app/origin';
 import { AGENT_APP_PREFIX } from './lib/agent-app/paths';
 import { AGENT_AUDIT_STEP_UP_COOKIE, agentAuditApiGate } from './lib/agent-audit/step-up-gate';
 
@@ -127,12 +128,34 @@ const authMiddleware = withAuth(
 );
 
 /**
+ * Second address, only for the agent apps on Android (lib/agent-app/origin.ts). Null means: follow the
+ * normal checks. The main address never enters here.
+ */
+function agentHostGate(req: NextRequest): NextResponse | null {
+  const host = req.headers.get('host');
+  if (!host || !isAgentAppHostname(host)) return null;
+  const main = mainAppOrigin();
+  if (main && new URL(main).host === host.toLowerCase()) return null;
+
+  const { pathname, search } = req.nextUrl;
+  // Without the setting this address does not exist, even if the proxy still sends it here.
+  const rule = isAgentAppHost(host) ? agentHostRule(pathname) : 'not-found';
+  if (rule === 'guarded') return null;
+  if (rule === 'public') return isBrandPath(pathname) ? null : NextResponse.next();
+  const target = rule === 'main' && ['GET', 'HEAD'].includes(req.method) ? mainAppUrl(`${pathname}${search}`) : null;
+  if (target) return NextResponse.redirect(target, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ error: 'No encontrado.' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/**
  * Logo, icons, app manifest and service worker of the installation brand
  * (docs/instance-brand.md). Public files: they never go through the session
  * check. Without INSTANCE_BRAND_DIR they are served as always.
  */
 export default function middleware(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl;
+  const agentHostAnswer = agentHostGate(req);
+  if (agentHostAnswer) return agentHostAnswer;
   if (isBrandPath(pathname)) {
     if (!process.env.INSTANCE_BRAND_DIR) return NextResponse.next();
     // next.config.ts has the rule: a rewrite made here leaves the server when a proxy changes the host or the protocol.
@@ -176,5 +199,7 @@ export const config = {
     '/proveedor/portal/:path*',
     '/a/:path*',
     '/api/:path*',
+    // Only for the second address of the agent apps (lib/agent-app/origin.ts, AGENT_HOST_MATCHER_VALUE).
+    { source: '/((?!_next/).*)', has: [{ type: 'host', value: 'apps[.-].*' }] },
   ],
 };

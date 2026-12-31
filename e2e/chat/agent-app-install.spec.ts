@@ -4,7 +4,9 @@ import { CAPTURAS, REMOTO, SECRET, capturar, hilo, sesion, simularChat } from '.
 /**
  * App of one agent (/a/<code>) on an iPhone: menu row, closed doors and the main app unchanged.
  * The pages with an agent need the database, so CI does not run them. Locally they run against a server with
- * sample agents (`horus` allowed, `forbidden` not allowed) and E2E_AGENT_APP_FIXTURE=1.
+ * sample agents (`horus` allowed, `forbidden` not allowed) and E2E_AGENT_APP_FIXTURE=1. The Android pages also
+ * need AGENT_APP_BASE_URL=http://apps.localhost:3110 in the server and in the tests, and
+ * NEXTAUTH_URL=http://main.localhost:3110 in the server (Next makes a redirect to its own address relative).
  */
 const phone = (name: string) => {
   const { userAgent, viewport, deviceScaleFactor, isMobile, hasTouch } = devices[name];
@@ -15,6 +17,7 @@ const PIXEL = phone('Pixel 7');
 /** The session of the page comes from the server, so the saved theme is what the page shows. */
 const useDark = (page: Page) => page.addInitScript(() => localStorage.setItem('theme', 'dark'));
 const FIXTURE = process.env.E2E_AGENT_APP_FIXTURE === '1';
+const AGENTS = process.env.AGENT_APP_BASE_URL;
 
 test.describe('Agent app · closed doors', () => {
   test('without a session every agent address goes to sign in and comes back', async ({ request }) => {
@@ -37,6 +40,15 @@ test.describe('Agent app · closed doors', () => {
     expect(answers.size).toBe(1);
     expect([...answers][0]).toContain('404');
     expect([...answers][0]).toContain('no-store');
+  });
+
+  test('a host that only looks like the second address gets nothing', async ({ request }) => {
+    for (const path of ['/login', '/a/horus/chat', '/manifest.webmanifest', '/api/chat/access']) {
+      const response = await request.get(path, { maxRedirects: 0, headers: { host: 'apps.evil.example' } });
+      expect(response.status()).toBe(404);
+      expect(response.headers().location).toBeUndefined();
+      expect(await response.text()).not.toContain('evil');
+    }
   });
 
   test('the main app keeps its manifest and its name', async ({ request }) => {
@@ -82,6 +94,14 @@ test.describe('Agent app · tools of the chat', () => {
       await openTools(page);
       await expect(page.getByRole('link', { name: 'Ver la memoria de Orus' })).toBeVisible();
       await expect(page.getByTestId('install-agent-app')).toHaveCount(0);
+    });
+
+    test('with its own address the row appears', async ({ page, context, baseURL }) => {
+      await sesion(context, baseURL!);
+      await simularChat(page, { androidAgentApps: true });
+      await openTools(page);
+      await expect(page.getByRole('link', { name: 'Instalar app de Orus' })).toHaveAttribute('href', '/a/horus/install?from=menu');
+      await capturar(page, 'menu-android-light');
     });
   });
 });
@@ -163,6 +183,123 @@ test.describe('Agent app · pages with sample agents', () => {
       } finally {
         await browser.close();
       }
+    });
+  }
+});
+
+test.describe('Agent app · Android on its own address', () => {
+  test.skip(!SECRET || !FIXTURE || !AGENTS, 'Needs the local server with sample agents and AGENT_APP_BASE_URL');
+  test.use({ ...PIXEL, serviceWorkers: 'block' });
+
+  /** Chrome announces that it can install the page. */
+  const offerInstall = (page: Page, outcome: 'accepted' | 'dismissed') =>
+    page.evaluate((answer) => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      Object.assign(event, {
+        prompt: async () => void ((window as unknown as { prompted: boolean }).prompted = true),
+        userChoice: Promise.resolve({ outcome: answer }),
+      });
+      window.dispatchEvent(event);
+    }, outcome);
+
+  test('it serves only the app of the agent', async ({ context }) => {
+    await sesion(context, AGENTS!);
+    const get = (path: string) => context.request.get(`${AGENTS}${path}`, { maxRedirects: 0 });
+    expect((await get('/manifest.webmanifest')).status()).toBe(404);
+    expect((await get('/api/requests-general/view-requests')).status()).toBe(404);
+    expect((await get('/a/forbidden/install')).status()).toBe(404);
+    const away = await get('/process/chat?agent=horus');
+    expect(away.status()).toBe(307);
+    expect(new URL(away.headers().location).origin).not.toBe(new URL(AGENTS!).origin);
+    const manifest = await (await get('/a/horus/manifest.webmanifest')).json();
+    expect(manifest).toMatchObject({ id: '/a/horus', start_url: '/a/horus/chat', scope: '/a/horus/', display: 'standalone' });
+    expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => `${icon.sizes} ${icon.purpose}`)).toEqual([
+      '192x192 any',
+      '512x512 any',
+      '512x512 maskable',
+    ]);
+    for (const icon of manifest.icons) expect((await get(icon.src)).headers()['content-type']).toBe('image/png');
+  });
+
+  test('Chrome accepts the manifest', async ({ page, context }) => {
+    await sesion(context, AGENTS!);
+    await page.goto(`${AGENTS}/a/horus/install`);
+    const cdp = await context.newCDPSession(page);
+    const manifest = await cdp.send('Page.getAppManifest');
+    expect(manifest.url).toBe(`${AGENTS}/a/horus/manifest.webmanifest`);
+    expect(manifest.errors).toEqual([]);
+    const { installabilityErrors } = await cdp.send('Page.getInstallabilityErrors');
+    // The test browser is private, and Chrome never installs from there. Nothing else may fail.
+    expect(installabilityErrors.map((e) => e.errorId).filter((id) => id !== 'in-incognito')).toEqual([]);
+  });
+
+  test('from the main address the browser goes on to the second one', async ({ page, context, baseURL }) => {
+    await sesion(context, baseURL!);
+    await sesion(context, AGENTS!);
+    await page.goto('/a/horus/install?from=menu');
+    await expect(page).toHaveURL(`${AGENTS}/a/horus/install`);
+    const close = new URL((await page.getByRole('link', { name: 'Cerrar y volver al chat con Orus' }).getAttribute('href'))!);
+    expect(close.origin).not.toBe(new URL(AGENTS!).origin);
+    expect(`${close.pathname}${close.search}`).toBe('/process/chat?agent=horus');
+  });
+
+  test('inside the installed main app: continue in the browser', async ({ page, context, baseURL }) => {
+    await sesion(context, baseURL!);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+    await page.goto('/a/horus/install?from=menu');
+    const link = page.getByRole('link', { name: 'Continuar en el navegador' });
+    await expect(link).toHaveAttribute('href', `${AGENTS}/a/horus/install`);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(page.getByRole('button', { name: 'Copiar enlace' })).toBeVisible();
+    await capturar(page, 'install-android-inside-main-app');
+  });
+
+  test('signs in on its own address and comes back to the button', async ({ page, context }) => {
+    await page.goto(`${AGENTS}/a/horus/install`);
+    await expect(page).toHaveURL(/\/login\?callbackUrl=%2Fa%2Fhorus%2Finstall$/);
+    await expect(page.locator('link[rel="manifest"][href^="/a/"]')).toHaveCount(0);
+    await page.route('**/api/auth/callback/credentials*', async (route) => {
+      await sesion(context, AGENTS!);
+      await route.fulfill({ json: { url: `${AGENTS}/login` } });
+    });
+    await page.getByLabel(/correo/i).first().fill('person@example.com');
+    await page.locator('input[type="password"]').fill('not-a-real-password');
+    await page.locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(`${AGENTS}/a/horus/install`);
+    await expect(page.getByRole('heading', { name: 'Instalar app de Orus' })).toBeVisible();
+    await offerInstall(page, 'accepted');
+    await expect(page.getByRole('button', { name: 'Instalar', exact: true })).toBeEnabled();
+  });
+
+  for (const dark of [false, true]) {
+    test(`${dark ? 'dark' : 'light'}: button, written steps and chat`, async ({ page, context }) => {
+      const shade = dark ? 'dark' : 'light';
+      await sesion(context, AGENTS!);
+      if (dark) await useDark(page);
+      await page.goto(`${AGENTS}/a/horus/install`);
+      // No offer from the browser: the steps.
+      await expect(page.getByRole('listitem')).toHaveCount(3);
+      await capturar(page, `install-android-steps-${shade}`);
+      // A late offer changes the steps for the button.
+      await offerInstall(page, 'dismissed');
+      const button = page.getByRole('button', { name: 'Instalar', exact: true });
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await capturar(page, `install-android-button-${shade}`);
+      await button.click();
+      expect(await page.evaluate(() => (window as unknown as { prompted?: boolean }).prompted)).toBe(true);
+      await expect(page.getByRole('listitem')).toHaveCount(3);
+      await offerInstall(page, 'accepted');
+      await button.click();
+      await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      await expect(page.getByRole('status')).toContainText('Listo. Abra la app de Orus');
+
+      await simularChat(page, { oscuro: dark });
+      await page.goto(`${AGENTS}/a/horus/chat`);
+      await expect(hilo(page).getByText('Sí, quedó en SharePoint')).toBeVisible();
+      const home = await page.getByRole('link', { name: 'Abrir SynerLink' }).getAttribute('href');
+      expect(new URL(home!).pathname).toBe('/process/chat');
+      expect(new URL(home!).origin).not.toBe(new URL(AGENTS!).origin);
+      await capturar(page, `app-android-${shade}`);
     });
   }
 });

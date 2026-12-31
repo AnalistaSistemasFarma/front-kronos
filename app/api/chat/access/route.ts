@@ -6,6 +6,7 @@ import { checkAdminPrivileges } from '../../../../lib/access-control';
 import { prisma } from '../../../../lib/prisma';
 import { getAgentControlsAccess } from '../../../../lib/agent-controls/access';
 import { canStartPeopleChats } from '../../../../lib/chat/people';
+import { agentAppOrigin } from '../../../../lib/agent-app/origin';
 import { readPersonalAgentIds } from '../../../../lib/chat/personal-agents';
 
 /**
@@ -62,7 +63,7 @@ export async function GET() {
       : [];
     const readable = new Set(threads.map((t) => t.id_agent));
     const retiredAgents = retired.filter((a) => readable.has(a.idAgent)).map((a) => ({ ...a, busy: false, retired: true }));
-    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls }, {
+    return NextResponse.json({ ...access, agents, retiredAgents, canBroadcast, canCreateGroups, canMessagePeople, canViewAgentControls, androidAgentApps: agentAppOrigin() !== null }, {
       headers: { 'Cache-Control': 'no-store, max-age=0' },
     });
   } catch (error) {

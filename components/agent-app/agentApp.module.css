@@ -155,6 +155,30 @@
   cursor: pointer;
 }
 
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--app-border, var(--border-subtle));
+  border-radius: 12px;
+  background-color: transparent;
+  color: var(--app-text, var(--foreground));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .page a:focus-visible,
 .page button:focus-visible {
   outline: 2px solid var(--phone-accent);

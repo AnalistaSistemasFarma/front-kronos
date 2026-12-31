@@ -75,6 +75,10 @@ El organigrama requiere el SQL `prisma/manual/2026-12-31-agent-org-chart-TEST.sq
 
 El planificador borra cada hora los textos vencidos, también con la función apagada.
 
+## App de un agente en el celular (2026-12-31)
+
+- `AGENT_APP_BASE_URL` (opcional): segunda dirección de la instalación, solo para instalar la app de un agente en Android. Debe ser otro nombre de host que empiece por `apps.` o `apps-`, con `https` y sin ruta. Otro puerto del mismo host no sirve: Android no tiene en cuenta el puerto. El proxy la envía a este mismo servidor y conserva el encabezado `Host` original. Si falta o no es válida, Android no muestra el botón de instalar. El iPhone no la necesita.
+
 ## Otros
 
 - `FARMADOSIS_COMPANY_ID`

@@ -7,6 +7,7 @@ import CredentialsProvider from 'next-auth/providers/credentials';
 import { prisma } from '../../../../lib/prisma';
 import { normalizeNit, SUPPLIER_ROLE } from '../../../../lib/proveedor/isolation';
 import { noteLoginAttempt, withLoginAudit } from '../../../../lib/auth/login-audit/recorder';
+import { agentAppOrigin } from '../../../../lib/agent-app/origin';
 import { resolveAuthRedirect } from '../../../../lib/auth/safe-redirect';
 import { sessionUserCache, type SessionUserRow } from '../../../../lib/auth/sessionUserCache';
 import { PASSKEY_CHALLENGE_COOKIE, consumeChallenge, readCookie } from '../../../../lib/auth/passkeys/challenge';
@@ -375,7 +376,7 @@ export const authOptions: AuthOptions = {
     },
     // Solo redirige dentro del mismo sitio (OWASP H-05): rechaza `//`, `/\`, esquemas y otros hosts.
     async redirect({ url, baseUrl }: { url: string; baseUrl: string }) {
-      return resolveAuthRedirect(url, baseUrl);
+      return resolveAuthRedirect(url, baseUrl, agentAppOrigin());
     },
     async session({ session, token }: { session: Session; token: JWT }) {
       if (token && session.user) {

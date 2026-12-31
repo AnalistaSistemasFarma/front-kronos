@@ -24,6 +24,9 @@ export function isAgentAppPath(pathname: string | null | undefined): boolean {
   return pathname === AGENT_APP_PREFIX || Boolean(pathname?.startsWith(`${AGENT_APP_PREFIX}/`));
 }
 
+/** Chat of the agent in the main app. */
+export const mainAppChatPath = (code: string) => `/process/chat?agent=${encodeURIComponent(code)}`;
+
 /** `?from=menu`: the person came from the chat of the main app. */
 export const AGENT_APP_FROM_MENU = 'menu';
 export const agentAppMenuHref = (code: string) => `${agentAppInstallPath(code)}?from=${AGENT_APP_FROM_MENU}`;

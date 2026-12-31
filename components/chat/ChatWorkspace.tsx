@@ -1779,7 +1779,7 @@ export default function ChatWorkspace({
     toolsRow && selectedAgent && !agentApp ? (
       <Stack gap={8} align='center' maw='100%'>
         {toolsRow}
-        <InstallAgentAppRow agent={selectedAgent} />
+        <InstallAgentAppRow agent={selectedAgent} android={overview.androidAgentApps} />
       </Stack>
     ) : (
       toolsRow

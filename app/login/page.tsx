@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState, type CSSProperties } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
+import { isAgentAppHostname } from '../../lib/agent-app/origin';
 import { TextInput, Button } from '@mantine/core';
 import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
 import {
@@ -42,7 +43,8 @@ function LoginForm() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    setPasskeySupported(browserSupportsWebAuthn());
+    // A passkey belongs to the main address: the second one of the agent apps cannot read it.
+    setPasskeySupported(browserSupportsWebAuthn() && !isAgentAppHostname(window.location.hostname));
   }, []);
 
   // Messages that arrive in the URL: a lock refused by Microsoft (?error=ACCOUNT_LOCKED:n).
