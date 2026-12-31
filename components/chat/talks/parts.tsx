@@ -8,7 +8,7 @@ import AgentAvatar from '../AgentAvatar';
 import type { Note, TalkAgent } from '../../../lib/agent-talks/view';
 import css from './talks.module.css';
 
-export function Face({ agent, code, name }: { agent?: TalkAgent; code: string | null; name: string }) {
+export function Face({ agent, code, name, size = 44 }: { agent?: Pick<TalkAgent, 'avatarUrl' | 'avatarVersion'>; code: string | null; name: string; size?: number }) {
   if (code === null) {
     return (
       <span className={css.everyone}>
@@ -16,7 +16,7 @@ export function Face({ agent, code, name }: { agent?: TalkAgent; code: string | 
       </span>
     );
   }
-  return <AgentAvatar code={code} displayName={name} avatarUrl={agent?.avatarUrl ?? null} avatarVersion={agent?.avatarVersion ?? null} size={44} showStatus={false} withTooltip={false} />;
+  return <AgentAvatar code={code} displayName={name} avatarUrl={agent?.avatarUrl ?? null} avatarVersion={agent?.avatarVersion ?? null} size={size} showStatus={false} withTooltip={false} />;
 }
 
 export function Notes({ notes }: { notes: Note[] }) {

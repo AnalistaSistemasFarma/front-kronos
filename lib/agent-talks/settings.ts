@@ -16,6 +16,7 @@ function peopleByAgent(value: string | undefined): Record<string, string[]> {
 }
 
 const MAX_READERS = 2;
+const MAX_EDITORS = 2;
 
 /** The operators of each agent: "agent:user1,user2;other:user3". A badly written entry gives nobody for its agent. More than two people in all the entries give nobody for every agent. */
 function readersByAgent(value: string | undefined): Record<string, string[]> {
@@ -39,11 +40,11 @@ export interface TalkSettings {
   people: string[];
   /** User ids that can read the texts in the audit. */
   readers: string[];
-  /** Agent codes that can hold a permission for every agent. */
-  generalAgents: string[];
+  /** User ids that can change the hierarchy, the lines and the permissions. */
+  editors: string[];
   textDays: number;
   timeoutSeconds: number;
-  /** Questions for one message of a person when the agent asks with a permission for every agent. */
+  /** Questions for one message of a person when the agent that answers has a line for all the topics. */
   generalPerMessage: number;
   /** Agents that receive reports, and the user ids that can send them. An agent outside this list receives none. */
   reports: Record<string, string[]>;
@@ -75,12 +76,14 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
   const guarded = list(env.AGENT_TALKS_PROTECTED);
   if (env.AGENT_TALKS?.trim() !== 'on' || guarded.length === 0) return null;
   const readers = list(env.AGENT_TALKS_TEXT_READERS);
+  const editors = list(env.AGENT_TALKS_EDITORS);
   return {
     protectedAgents: guarded.filter((code) => code !== 'none').map((code) => code.toLowerCase()),
     people: list(env.AGENT_TALKS_PEOPLE),
     // Two readers at most. A longer list is a mistake, so nobody reads.
     readers: readers.length > MAX_READERS ? [] : readers,
-    generalAgents: list(env.AGENT_TALKS_GENERAL).map((code) => code.toLowerCase()),
+    // The same rule for the people that configure: a missing or a longer list closes the changes.
+    editors: editors.length > MAX_EDITORS ? [] : editors,
     textDays: whole(env.AGENT_TALKS_TEXT_DAYS, 90, 1, 90),
     timeoutSeconds: whole(env.AGENT_TALKS_TIMEOUT_SECONDS, 180, 30, 240),
     generalPerMessage: whole(env.AGENT_TALKS_GENERAL_PER_MESSAGE, 10, 3, 20),

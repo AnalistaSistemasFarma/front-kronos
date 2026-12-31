@@ -105,9 +105,9 @@ describe('the work notes of an agent', () => {
     expect(routeOf(null, pair, ANY_TOPIC, null, NOW)).toBe('topic');
   });
   it('is turned on for one agent, with an end', () => {
-    const save = (change: object) => validatePermission({ from: 'a', to: 'b', topics: [grant], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
+    const save = (change: object) => validatePermission({ from: 'a', to: 'b', topics: [grant], maxPerDay: 5, endsAt: '2030-02-01T00:00:00.000Z', ...change }, ['a', 'b'], [], ['RYAN'], NOW);
     expect(save({})).toMatchObject({ value: { topics: [grant] } });
-    expect(save({ to: null })).toEqual({ error: 'Criterios para compartir: ese tema se permite agente por agente.' });
+    expect(save({ to: null })).toEqual({ error: 'Escoja un agente. No hay permisos para todos los agentes a la vez.' });
     expect(save({ endsAt: null })).toEqual({ error: 'Falta la fecha de vencimiento.' });
   });
 });
@@ -139,28 +139,29 @@ describe('validateAsk', () => {
   ])('refuses a wrong %s', (_name, change) => expect(validateAsk({ ...body, ...change }, ['RYAN'])).toHaveProperty('error'));
 });
 
-it('keeps the permission for every agent only for the agents of the setting', () => {
+it('a row for every agent only closes', () => {
   const block = { ...everything, blocked: true };
-  expect(generalFor(everything, 'Chief', ['chief'])).toBe(everything);
-  expect(generalFor(everything, 'other', ['chief'])).toBeNull();
-  expect(generalFor(block, 'other', [])).toBe(block);
-  const save = (change: object) => validatePermission({ from: 'b', to: null, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...change }, ['a', 'b'], [], ['a'], ['RYAN'], NOW);
+  expect(generalFor(everything)).toBeNull();
+  expect(generalFor(null)).toBeNull();
+  expect(generalFor(block)).toBe(block);
+  const save = (change: object) => validatePermission({ from: 'b', to: null, allTopics: true, topics: [], maxPerDay: 5, endsAt: null, ...change }, ['a', 'b'], [], ['RYAN'], NOW);
   expect(save({})).toHaveProperty('error');
   expect(save({ blocked: true })).toHaveProperty('value');
-  expect(save({ from: 'a' })).toHaveProperty('value');
+  // The block goes away and opens nothing.
+  expect(save({ allTopics: false })).toMatchObject({ value: { blocked: false, allTopics: false, topics: [] } });
 });
 
 describe('validatePermission', () => {
   const body = { from: 'a', to: 'b', topics: [{ topic: 'sales', companies: ['RYAN'] }], maxPerDay: 10, endsAt: '2030-03-01' };
-  const check = (change: object) => validatePermission({ ...body, ...change }, ['a', 'b', 'boss'], ['boss'], ['a'], ['RYAN'], NOW);
-  it('accepts one pair, and one general permission without an end', () => {
+  const check = (change: object) => validatePermission({ ...body, ...change }, ['a', 'b', 'boss'], ['boss'], ['RYAN'], NOW);
+  it('accepts one pair, also with every topic and without an end', () => {
     expect(check({})).toHaveProperty('value');
-    expect(check({ to: null, allTopics: true, topics: [], endsAt: null })).toHaveProperty('value');
+    expect(check({ allTopics: true, topics: [], endsAt: null })).toMatchObject({ value: { to: 'b', allTopics: true, endsAt: null } });
   });
   it.each([
-    ['protected target', { to: 'boss' }], ['itself', { to: 'a' }], ['all topics for one pair', { allTopics: true }], ['closed topic', { topics: [{ topic: 'mail', companies: null }] }],
+    ['protected target', { to: 'boss' }], ['itself', { to: 'a' }], ['every agent at once', { to: null, allTopics: true, topics: [], endsAt: null }], ['closed topic', { topics: [{ topic: 'mail', companies: null }] }],
     ['repeated topic', { topics: [body.topics[0], body.topics[0]] }], ['no company', { topics: [{ topic: 'sales', companies: [] }] }], ['missing companies', { topics: [{ topic: 'sales' }] }],
-    ['past end', { endsAt: '2029-01-01' }], ['no end', { endsAt: null }], ['limit', { maxPerDay: 0 }],
+    ['past end', { endsAt: '2029-01-01' }], ['work notes without an end', { topics: [{ topic: 'work_notes', companies: null }], endsAt: null }], ['limit', { maxPerDay: 0 }],
   ])('refuses %s', (_name, change) => expect(check(change)).toHaveProperty('error'));
 });
 
@@ -199,9 +200,11 @@ describe('talkSettings', () => {
   });
   it('opens to nobody by default and keeps safe limits', () => {
     expect(talkSettings({ AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'Boss', AGENT_TALKS_TEXT_DAYS: '9999' }))
-      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], generalAgents: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
+      .toEqual({ protectedAgents: ['boss'], people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: {}, reportReaders: {}, reportsPerDay: 10, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false });
     const wide = { AGENT_TALKS: 'on', AGENT_TALKS_PROTECTED: 'none', AGENT_TALKS_TEXT_DAYS: '91', };
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b,c' })).toMatchObject({ readers: [], textDays: 90 });
+    for (const value of ['', 'a,b,c']) expect(talkSettings({ ...wide, AGENT_TALKS_EDITORS: value })?.editors).toEqual([]);
+    expect(talkSettings({ ...wide, AGENT_TALKS_EDITORS: 'a, b' })?.editors).toEqual(['a', 'b']);
     expect(talkSettings({ ...wide, AGENT_TALKS_TEXT_READERS: 'a,b' })?.readers).toEqual(['a', 'b']);
   });
   it('keeps the questions of one message between 3 and 20', () => {
