@@ -224,7 +224,7 @@ describe('open by default', () => {
     const shut = { ...open, blocked: [{ from: 'a', to: 'b' }], defaults: { ...open.defaults, a: ['top'] } } as OrgData;
     const limit = line('a', 'b', { allTopics: false, topics: [{ topic: 'sales', companies: null }] });
     const limited = { ...shut, blocked: [], lines: [...open.lines, limit] } as OrgData;
-    const back = { from: 'a', to: 'b', open: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null };
+    const back = { from: 'a', to: 'b', open: true, allTopics: true, topics: [], maxPerDay: 1000, endsAt: null };
     it('a blocked pair, with its own confirmation', () => {
       const next = withLine(shut, 'a', 'b', topics, shut);
       expect(next.lines).toEqual(shut.lines);
@@ -242,7 +242,13 @@ describe('open by default', () => {
       expect([unblocks, save.lines]).toEqual([[], [back]]);
     });
     it('a limited pair, when its rules say the same as the default', () => {
-      expect(withRules(limited, 'a', 'b', () => ({ allTopics: true, topics: [] }), limited).defaults).toEqual(open.defaults);
+      const widen = (maxPerDay: number) => {
+        const from = { ...limited, lines: [...open.lines, { ...limit, maxPerDay }] } as OrgData;
+        return withRules(from, 'a', 'b', () => ({ allTopics: true, topics: [] }), from);
+      };
+      expect(widen(1000).defaults).toEqual(open.defaults);
+      // A stored limit of 20 is a limit of its own: the pair keeps its line.
+      expect(widen(20).lines).toContainEqual(line('a', 'b', { maxPerDay: 20 }));
     });
     it('a limited pair that closes and opens again keeps its limit', () => {
       const closed = withDirection(limited, 'a', 'b', 'ba', topics, limited);
@@ -256,7 +262,7 @@ describe('open by default', () => {
     });
     it('the history says it, and only in this mode', () => {
       const say = (after: unknown, byDefault: boolean) => historyWords({ from: 'A', to: 'B', before: { blocked: true }, after }, topics, byDefault);
-      expect(say(line('a', 'b'), true)).toBe('Vuelve a Abierto por defecto: A le puede preguntar a B');
+      expect(say(line('a', 'b', { maxPerDay: 1000 }), true)).toBe('Vuelve a Abierto por defecto: A le puede preguntar a B');
       expect(say(line('a', 'b'), false)).toBe('A le puede preguntar a B. Todos los temas, sin vencimiento');
       expect(say(line('a', 'b', { maxPerDay: 5 }), true)).toBe('A le puede preguntar a B. Todos los temas, sin vencimiento');
       expect(say({ ...line('a', 'b'), blocked: true }, true)).toBe('Se bloqueó: A le puede preguntar a B');
@@ -264,7 +270,7 @@ describe('open by default', () => {
   });
   it('says it in the summary with every topic, and says that a stored permission ended', () => {
     const both = summaryOf(open, 'a', 'b', name, topics);
-    expect(both.open).toMatchObject([{ all: true, included: ['Ventas', 'Inventario', 'Notas'], apart: [], end: 'abierto por defecto, sin vencimiento', perDay: 20 }]);
+    expect(both.open).toMatchObject([{ all: true, included: ['Ventas', 'Inventario', 'Notas'], apart: [], end: 'abierto por defecto, sin vencimiento', perDay: 1000 }]);
     expect(both.open[0].pairs).toHaveLength(2);
     expect(summaryOf({ ...open, defaults: { b: ['a'] } }, 'a', 'b', name, topics).closed).toEqual([{ from: 'a', to: 'b', why: 'Su permiso venció.' }]);
   });

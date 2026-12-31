@@ -81,7 +81,11 @@ describe('state', () => {
 describe('open by default', () => {
   const close = { lines: [{ from: 'a', to: 'b', open: false }] };
   it('closing a pair without a row stores a block', () => {
-    expect(check(close, { openByDefault: true })).toEqual({ value: { bosses: [], lines: [{ from: 'a', to: 'b', next: { blocked: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null } }] } });
+    expect(check(close, { openByDefault: true })).toEqual({ value: { bosses: [], lines: [{ from: 'a', to: 'b', next: { blocked: true, allTopics: true, topics: [], maxPerDay: 1000, endsAt: null } }] } });
+  });
+  it('a new line gets the highest limit, and a line that comes back keeps the limit that it had', () => {
+    expect(check({ lines: [line('a', 'b')] }, { openByDefault: true })).toMatchObject({ value: { lines: [{ next: { maxPerDay: 1000 } }] } });
+    expect(check({ lines: [line('boss', 'a', { unblock: true })] }, { openByDefault: true, permissions: [pair('boss', 'a', { blocked: true, maxPerDay: 20 })] })).toMatchObject({ value: { lines: [{ next: { maxPerDay: 20 } }] } });
   });
   it('writes nothing for that pair when the communication is closed by default', () => {
     expect(check(close)).toEqual({ value: { bosses: [], lines: [] } });

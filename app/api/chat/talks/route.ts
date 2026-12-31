@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       return jsonNoStore({ ok: true });
     }
     const agents = await activeAgents();
-    const input = validatePermission(body, agents.map((a) => a.code), who.settings.protectedAgents, instanceCompanies(), new Date());
+    const input = validatePermission(body, agents.map((a) => a.code), who.settings.protectedAgents, instanceCompanies(), new Date(), who.settings.openByDefault);
     if ('error' in input) return badRequest(input.error);
     if (body.confirmed !== true) return jsonNoStore({ error: 'Confirme el cambio del permiso.', needsConfirmation: true }, { status: 409 });
     await savePermission(input.value, body.before, who.user.email);

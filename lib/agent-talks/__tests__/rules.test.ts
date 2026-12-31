@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, defaultPermission, generalFor, isExplicit, isSamePermission, limitsOf, mayAsk, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, defaultPermission, generalFor, isExplicit, isSamePermission, limitsOf, mayAsk, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -70,7 +70,7 @@ it('counts all the questions of an agent with the general permission, and each p
   expect(limits(everything, null)).toEqual([{ perDay: 100, scope: 'agent' }]);
   expect(limits(everything, permission())).toEqual([{ perDay: 100, scope: 'agent' }, { perDay: 5, scope: 'pair' }]);
   expect(limits(null, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
-  expect(limits(null, null)).toEqual([{ perDay: DEFAULT_PER_DAY, scope: 'pair' }]);
+  expect(limits(null, null)).toEqual([{ perDay: 20, scope: 'pair' }]);
   // A general permission that does not cover the topic does not lend its limit.
   expect(limits({ ...everything, allTopics: false, topics: [] }, permission())).toEqual([{ perDay: 5, scope: 'pair' }]);
 });
@@ -297,8 +297,15 @@ describe('open by default', () => {
     for (const [stored, expected] of list) expect(mayAsk(stored, 2, NOW, true)).toBe(expected);
     expect(mayAsk([], 2, NOW)).toBe(false);
   });
-  it('the default in the shape of a permission has every topic and the usual limit', () => {
-    expect(defaultPermission(2)).toMatchObject({ idTo: 2, allTopics: true, topics: [{ topic: 'work_notes', companies: null }], maxPerDay: DEFAULT_PER_DAY, endsAt: null });
-    expect(limitsOf(null, null, 'sales', 'RYAN', NOW)).toEqual([{ perDay: DEFAULT_PER_DAY, scope: 'pair' }]);
+  it('the default in the shape of a permission has every topic and the highest limit, and a stored limit still wins', () => {
+    expect(defaultPermission(2)).toMatchObject({ idTo: 2, allTopics: true, topics: [{ topic: 'work_notes', companies: null }], maxPerDay: 1000, endsAt: null });
+    expect(limitsOf(null, null, 'sales', 'RYAN', NOW, true)).toEqual([{ perDay: 1000, scope: 'pair' }]);
+    expect(limitsOf(null, permission({ allTopics: true, maxPerDay: 20 }), 'sales', 'RYAN', NOW, true)).toEqual([{ perDay: 20, scope: 'pair' }]);
+    expect(limitsOf(permission({ idTo: null, allTopics: true, maxPerDay: 7 }), null, 'sales', 'RYAN', NOW, true)).toEqual([{ perDay: 7, scope: 'agent' }]);
+  });
+  it('a permission without a limit gets the one of the mode', () => {
+    const limit = (open?: boolean) => validatePermission({ from: 'a', to: 'b', allTopics: true }, ['a', 'b'], [], ['RYAN'], NOW, open);
+    expect(limit()).toMatchObject({ value: { maxPerDay: 20 } });
+    expect(limit(true)).toMatchObject({ value: { maxPerDay: 1000 } });
   });
 });

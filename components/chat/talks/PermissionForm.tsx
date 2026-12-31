@@ -28,7 +28,7 @@ export default function PermissionForm({ data, edited, start, busy, onCancel, on
   onSave: (change: PermissionChange) => void;
 }) {
   const [now] = useState(() => new Date());
-  const [form, setForm] = useState<Form>(() => ({ ...formOf(edited, data.topics, now), ...start }));
+  const [form, setForm] = useState<Form>(() => ({ ...formOf(edited, data.topics, now, '', data.openByDefault), ...start }));
   const [errors, setErrors] = useState<FormErrors>({});
   const root = useRef<HTMLFormElement>(null);
   const set = (patch: Partial<Form>) => {

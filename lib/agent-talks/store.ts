@@ -244,7 +244,7 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     if (busy.recordset[0].working > 0) throw new TalkError('Este agente está respondiendo a otro agente. Intente después.', 403);
 
     const { general, pair, now } = await permissionsOf(request, from, to);
-    const limits = limitsOf(general, pair, ask.topic, ask.company, now);
+    const limits = limitsOf(general, pair, ask.topic, ask.company, now, settings.openByDefault);
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now, settings.openByDefault);
     if (route !== 'direct') await requireTriesLeft(request, from, ask.idMessage);
     const used = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('message', sql.Int, ask.idMessage)

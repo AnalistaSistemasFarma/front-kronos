@@ -185,7 +185,7 @@ function Summary({ screen, a, b }: { screen: OrgScreen; a: string; b: string }) 
           </ul>
           {block.included.length > 0 && <p>Incluye {listed(block.included.map((t) => t.charAt(0).toLowerCase() + t.slice(1)))}.</p>}
           {block.apart.length > 0 && <p>{listed(block.apart)}: se da aparte y hoy no está permitido.</p>}
-          <p>{`${block.end.charAt(0).toUpperCase()}${block.end.slice(1)}. Máximo ${block.perDay === 1 ? '1 pregunta' : `${block.perDay} preguntas`} al día${both ? ' en cada sentido' : ''}.`}</p>
+          <p>{`${block.end.charAt(0).toUpperCase()}${block.end.slice(1)}. Máximo ${block.perDay === 1 ? '1 pregunta' : `${block.perDay.toLocaleString('es-CO')} preguntas`} al día${both ? ' en cada sentido' : ''}.`}</p>
         </div>
       ))}
       {closed.map(({ from, to, why }) => (open.length > 0 || why) && <p key={from}>{`${nameOf(from)} no le puede preguntar a ${nameOf(to)}.${why ? ` ${why}` : ''}`}</p>)}

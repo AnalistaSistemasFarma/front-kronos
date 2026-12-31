@@ -4,7 +4,7 @@ import { isLine, orgVersion, validateOrg, type OrgPermission } from './org-rules
 import { historyWords, type OrgAgent, type OrgData, type OrgHistory } from './org-view';
 import { isUnlimited, TOPICS } from './rules';
 import type { TalkSettings } from './settings';
-import { DEFAULT_PER_DAY } from './view';
+import { defaultPerDay } from './view';
 import { CHART_LOCK, inTransaction, IN_WORK, iso, lockAsker, lockTalks, PRESENT_SECONDS, run, TalkError, toPermission, writePermission, type PermissionRow, type Request } from './store';
 
 /** The organization chart: who reports to whom (dbo.agent_hierarchy) and the lines, which are the permissions of the pairs. */
@@ -88,7 +88,7 @@ export async function readOrg(settings: TalkSettings): Promise<Omit<OrgData, 'ca
     }));
     const shown = new Set(agents.map((a) => a.code));
     // A stored row of a pair replaces the default, also a permission that ended. A row that says the same as the default does not.
-    const stored = new Set(state.permissions.filter((p) => !isUnlimited(p) || p.maxPerDay !== DEFAULT_PER_DAY).map((p) => JSON.stringify([p.from, p.to])));
+    const stored = new Set(state.permissions.filter((p) => !isUnlimited(p) || p.maxPerDay !== defaultPerDay(settings.openByDefault)).map((p) => JSON.stringify([p.from, p.to])));
     const defaults = settings.openByDefault && Object.fromEntries(agents.map(({ code }) => [code, agents.filter((a) => a.canReceive && a.code !== code && !stored.has(JSON.stringify([code, a.code]))).map((a) => a.code).sort()]));
     return {
       agents, ...(defaults && { defaults }), bosses: state.bosses, version: state.version, history: await readHistory(request, settings.openByDefault),

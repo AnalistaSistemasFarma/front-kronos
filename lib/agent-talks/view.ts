@@ -21,6 +21,8 @@ export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies
 export const PAGE = 50;
 export const DEFAULT_PER_DAY = 20;
 export const MAX_PER_DAY = 1000;
+/** The daily limit of a pair without a limit of its own. When the communication is open by default, a low limit would stop normal work. */
+export const defaultPerDay = (openByDefault = false): number => (openByDefault ? MAX_PER_DAY : DEFAULT_PER_DAY);
 const DAY = 86_400_000;
 const ZONE = 'America/Bogota';
 
@@ -81,7 +83,7 @@ export function permissionNotes(p: TalkPermission, now: Date, catalog: TalkTopic
   if (p.blocked) return [{ text: 'Bloqueado', tone: 'late' }];
   if (expired(p, now)) return [{ text: 'Vencido', tone: 'late' }];
   const use = p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar';
-  if (openByDefault && p.to !== null && isWide(p) && p.maxPerDay === DEFAULT_PER_DAY) return [{ text: `Abierto por defecto. ${use}` }];
+  if (openByDefault && p.to !== null && isWide(p) && p.maxPerDay === defaultPerDay(true)) return [{ text: `Abierto por defecto. ${use}` }];
   const left = p.endsAt === null ? null : -daysAgo(p.endsAt, now);
   if (left !== null && left <= 7) return [{ text: left === 0 ? 'Vence hoy.' : left === 1 ? 'Vence mañana.' : `Vence en ${left} días.`, tone: 'risk' }];
   const topics = p.allTopics ? `Todos los temas${explicitOf(p, catalog, now).map((t) => `, y ${t.label.toLowerCase()}`).join('')}.` : p.topics.length === 0 ? 'Ningún tema.' : p.topics.length === 1 ? '1 tema.' : `${p.topics.length} temas.`;
@@ -151,8 +153,8 @@ export function toggleTopic(topics: TopicGrant[], topic: TalkTopic, catalog: Tal
 export type PermissionChange = Pick<TalkPermission, 'from' | 'to' | 'blocked' | 'allTopics' | 'topics' | 'maxPerDay' | 'endsAt'>;
 export const changeOf = (p: PermissionChange): PermissionChange => ({ from: p.from, to: p.to, blocked: p.blocked, allTopics: p.allTopics, topics: p.topics, maxPerDay: p.maxPerDay, endsAt: p.endsAt });
 
-/** Gives a pair the same as the default, without a limit of its own. The row stays, so the history keeps the change. */
-export const defaultChange = ({ from, to }: Pick<TalkPermission, 'from' | 'to'>): PermissionChange => ({ from, to, blocked: false, allTopics: true, topics: [], maxPerDay: DEFAULT_PER_DAY, endsAt: null });
+/** Only when everything is open by default: gives a pair the same as the default, without a limit of its own. The row stays, so the history keeps the change. */
+export const defaultChange = ({ from, to }: Pick<TalkPermission, 'from' | 'to'>): PermissionChange => ({ from, to, blocked: false, allTopics: true, topics: [], maxPerDay: defaultPerDay(true), endsAt: null });
 
 /**
  * Null: the person must complete it in the form, because it ended or because nothing would be open.
@@ -178,8 +180,8 @@ export const dateField = (d: Date) => dayKey(d);
 export const lastDate = (now: Date) => dayKey(new Date(now.getTime() + 365 * DAY));
 export const endOfDay = (date: string) => new Date(`${date}T23:59:59-05:00`).toISOString();
 
-export function formOf(p: TalkPermission | null, catalog: TalkTopic[], now: Date, from = ''): PermissionForm {
-  if (!p) return { from, to: '', allTopics: true, topics: [], company: '', perDay: String(DEFAULT_PER_DAY), until: '' };
+export function formOf(p: TalkPermission | null, catalog: TalkTopic[], now: Date, from = '', openByDefault = false): PermissionForm {
+  if (!p) return { from, to: '', allTopics: true, topics: [], company: '', perDay: String(defaultPerDay(openByDefault)), until: '' };
   const shared = sharedCompanies(p.topics, catalog);
   const withCompany = p.topics.some((g) => catalog.find((t) => t.id === g.topic)?.byCompany);
   return {
