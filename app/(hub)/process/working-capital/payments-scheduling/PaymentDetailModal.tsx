@@ -388,7 +388,7 @@ export default function PaymentDetailModal({ opened, onClose, request }: Props) 
                 <Group justify='space-between' align='flex-end' wrap='nowrap' mb='sm'>
                   <div>
                     <Text size='xs' c='dimmed' fw={500} tt='uppercase'>Valor a pagar</Text>
-                    <Text fw={700} style={{ fontSize: '1.5rem', lineHeight: 1.2, fontVariantNumeric: 'tabular-nums' }}>
+                    <Text fw={700} style={{ fontSize: '1.5rem', lineHeight: 1.2, fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums' }}>
                       {formatCurrency(request.valor_pagar)}
                     </Text>
                   </div>

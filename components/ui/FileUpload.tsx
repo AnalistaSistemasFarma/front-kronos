@@ -345,7 +345,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
             style={{ opacity: disabled ? 0.5 : 1 }}
           />
           <Stack align='center' gap='xs'>
-            <Text size='lg' fw={500} c={disabled ? 'dimmed' : 'dark'}>
+            <Text size='lg' fw='max(500, var(--fw-body, 400))' c={disabled ? 'dimmed' : 'dark'}>
               {isDragOver ? 'Suelta los archivos aquí' : 'Arrastra y suelta archivos aquí'}
             </Text>
             <Text size='sm' c='dimmed'>
@@ -414,7 +414,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
       {/* Lista de archivos */}
       {files.length > 0 && (
         <Stack gap='sm'>
-          <Text size='sm' fw={500}>
+          <Text size='sm' fw='max(500, var(--fw-body, 400))'>
             Archivos en cola ({files.length}
             {Number.isFinite(maxFiles) ? `/${maxFiles}` : ''})
           </Text>
@@ -427,7 +427,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
                 </Box>
 
                 <Box style={{ flex: 1 }}>
-                  <Text size='sm' fw={500} lineClamp={1}>
+                  <Text size='sm' fw='max(500, var(--fw-body, 400))' lineClamp={1}>
                     {uploadedFile.file.name}
                   </Text>
                   <Text size='xs' c='dimmed'>

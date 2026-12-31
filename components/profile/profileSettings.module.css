@@ -76,7 +76,7 @@
 
 .navItem[data-active='true'] {
   background: color-mix(in srgb, var(--app-text, #000) 10%, transparent);
-  font-weight: 600;
+  font-weight: var(--fw-strong, 600);
 }
 
 .navItem:focus-visible {

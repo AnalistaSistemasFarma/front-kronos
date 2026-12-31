@@ -10,6 +10,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -33,12 +34,14 @@ import {
   readStoredPalette,
   resolvePrimaryColor,
 } from '../lib/theme/palettes';
+import { isSavingAppearance, saveAppearance } from '../lib/theme/appearanceSave';
 import { mantineTupleFromHex } from '../lib/theme/customPalette';
 import { duoMantineTuple, findDuoPalette } from '../lib/theme/duoPalettes';
 import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
 import VoiceCallBar from './chat/VoiceCallBar';
 import IdleSessionGuard from './auth/IdleSessionGuard';
+import CursorStyle from './theme/CursorStyle';
 import {
   appCssVariablesResolver,
   buildDarkTheme,
@@ -48,10 +51,10 @@ import { runThemeTransition } from '../lib/theme/motion';
 import {
   DEFAULT_FONT_KEY,
   FONT_STORAGE_KEY,
-  applyFontToDocument,
   isValidFontKey,
   readStoredFont,
 } from '../lib/theme/fonts';
+import { PERSONAL_FONT_PATHS, prepareFont, showFont, storePaint, type FontDetails } from '../lib/theme/fontPaint';
 
 interface ThemeContextType {
   theme: AppTheme;
@@ -65,7 +68,11 @@ interface ThemeContextType {
   /** Clave de la tipografía activa */
   font: string;
   /** Cambia la tipografía activa */
-  setFont: (key: string) => void;
+  /**
+   * Loads a font and then applies it. Rejects, and keeps the current one, when it cannot be
+   * loaded. Returns null when a later choice replaced this one.
+   */
+  setFont: (key: string) => Promise<FontDetails | null>;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -90,6 +97,9 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const visualPalette = isLanding ? DEFAULT_PALETTE_KEY : palette;
   // La portada es pública y no debe heredar preferencias de nadie.
   const visualFont = isLanding ? DEFAULT_FONT_KEY : font;
+  // Google families and weights are personal: public pages keep the fonts they always had.
+  const personalFont = PERSONAL_FONT_PATHS.test(pathname ?? '');
+  const fontTurn = useRef(0);
 
   // Estado inicial desde localStorage (antes de que llegue la sesión)
   useEffect(() => {
@@ -106,7 +116,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const sessionColorScheme = session?.user?.colorScheme;
   const sessionFont = session?.user?.uiFont;
   useEffect(() => {
-    if (!mounted) return;
+    // The refresh after the last save brings the final values.
+    if (!mounted || isSavingAppearance()) return;
     if (isValidPaletteKey(sessionPalette)) {
       setPaletteState(sessionPalette);
     }
@@ -147,8 +158,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!mounted) return;
     localStorage.setItem(FONT_STORAGE_KEY, font);
-    applyFontToDocument(visualFont);
-  }, [font, visualFont, mounted]);
+    return showFont(visualFont, personalFont);
+  }, [font, visualFont, personalFont, mounted]);
 
   /**
    * Persiste claro/oscuro en el perfil para que no se pierda al navegar. Sin update(): pone la
@@ -157,15 +168,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
    */
   const persistColorScheme = (mode: AppTheme) => {
     if (!session?.user) return;
-    void (async () => {
-      try {
-        const body = new FormData();
-        body.append('colorScheme', mode);
-        await fetch('/api/profile', { method: 'PUT', body });
-      } catch {
-        // Si falla la red, el DOM/localStorage ya quedaron; el perfil se reintenta al próximo cambio.
-      }
-    })();
+    // If it fails, the page already shows the new mode and the next change saves it again.
+    void saveAppearance({ colorScheme: mode });
   };
 
   const setThemeMode = (mode: AppTheme) => {
@@ -184,8 +188,13 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const setPalette = (key: string) => {
     if (isValidPaletteKey(key)) setPaletteState(key);
   };
-  const setFont = (key: string) => {
-    if (isValidFontKey(key)) setFontState(key);
+  const setFont = async (key: string) => {
+    const turn = ++fontTurn.current;
+    const details = await prepareFont(key);
+    if (turn !== fontTurn.current) return null;
+    storePaint(details.paint);
+    setFontState(key);
+    return details;
   };
 
   const primaryColor = resolvePrimaryColor(visualPalette);
@@ -246,6 +255,7 @@ export function Providers({
             <VoiceCallBar />
             {/* Idle timeout and absolute session limit (account security, 2026-12-10). */}
             <IdleSessionGuard />
+            <CursorStyle />
           </SapProvider>
         </UserProvider>
       </ThemeProvider>

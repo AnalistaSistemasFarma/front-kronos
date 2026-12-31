@@ -96,6 +96,13 @@ test.describe('Settings window on phones', () => {
           await scrollTo('Distinguir compañías por color en las tablas');
           await check('appearance-end');
 
+          await go('Celebraciones');
+          await dialog.getByRole('button', { name: 'Agregar emoji' }).tap();
+          await expect(dialog.getByLabel('Buscar emoji')).toBeVisible();
+          await check('celebrations');
+          await dialog.getByRole('button', { name: 'Volver a los originales' }).scrollIntoViewIfNeeded();
+          await check('celebrations-end');
+
           await go('Mi avatar');
           await expect(dialog.getByTestId('avatar-canvas')).toBeVisible();
           await check('avatar');

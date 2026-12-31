@@ -128,7 +128,7 @@ export function StatCardView({ node }: { node: Extract<ChatUiNode, { kind: 'stat
         {node.label}
       </Text>
       <Group gap={6} align='center' wrap='nowrap'>
-        <Text size='xl' fw={700} style={{ fontVariantNumeric: 'tabular-nums' }} aria-label={node.value}>
+        <Text size='xl' fw={700} style={{ fontFamily: 'var(--font-amount, inherit)', fontVariantNumeric: 'tabular-nums' }} aria-label={node.value}>
           <CountUpValue value={node.value} />
         </Text>
         {Icon && <Icon size={18} aria-hidden />}

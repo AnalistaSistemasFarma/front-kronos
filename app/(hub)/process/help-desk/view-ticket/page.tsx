@@ -1491,6 +1491,8 @@ function ViewTicketPage() {
             id: ticket?.id_case,
             subject: ticket?.subject_case,
             status: closedStatus === 3 ? 'cancelled' : 'resolved',
+            // Help desk tickets have no flow: they never belong to the SGC.
+            celebrated: true,
           });
         }
 

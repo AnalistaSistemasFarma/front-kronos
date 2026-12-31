@@ -64,7 +64,13 @@ export default defineConfig({
       // `app/api/profile/**`: saving the account keeps the photo; `app/api/chat/access/**`: personal assistant (2026-12-26).
       'app/api/profile/**/*.test.ts',
       'app/api/chat/access/**/*.test.ts',
+      // `app/api/ui-fonts/**`: files of the interface fonts (session, closed list, cache headers, 2026-12-30).
+      'app/api/ui-fonts/**/*.test.ts',
+      // `app/api/requests-general/**`: closing a task or a request is never broken by the emojis (2026-12-30).
+      'app/api/requests-general/**/*.test.ts',
       'components/sgc/**/*.test.ts',
+      // `components/ui/**`: saved interface preferences (2026-12-30).
+      'components/ui/**/*.test.ts',
       // Medidor del consumo de Anthropic en Proyectos (render del marcado, 2026-10-22).
       'components/proyectos/**/*.test.ts',
       'components/formacion/**/*.test.ts',
