@@ -29,6 +29,7 @@ import {
   IconMail,
   IconLock,
   IconPalette,
+  IconPointer,
   IconSun,
   IconMoon,
   IconSearch,
@@ -37,6 +38,7 @@ import {
   IconSignature,
   IconHome,
   IconShieldLock,
+  IconConfetti,
 } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import { useUiPreference } from '../ui/useUiPreference';
@@ -47,9 +49,12 @@ import { useTheme } from '../providers';
 import FontSection from './FontSection';
 import StartPageSection from './StartPageSection';
 import PasskeysSection from './PasskeysSection';
+import CelebrationSection from './CelebrationSection';
+import CursorSection from './CursorSection';
 import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { PALETTES } from '../../lib/theme/palettes';
+import { saveAppearance, type AppearanceFields } from '../../lib/theme/appearanceSave';
 import { DUO_PALETTES } from '../../lib/theme/duoPalettes';
 import { AvataresAgentesSection, MiAvatarSection } from '../avatar/ProfileAvatarSections';
 import MiFirmaGssSection from '../firma-gss/MiFirmaGssSection';
@@ -80,7 +85,7 @@ interface PasswordFormData {
   confirmPassword: string;
 }
 
-export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
+export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'cursor' | 'celebraciones' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
 
 interface SectionDef {
   key: ProfileSectionKey;
@@ -98,6 +103,8 @@ const SECTION_GROUPS: SectionDef[][] = [
   ],
   [
     { key: 'apariencia', label: 'Apariencia', icon: IconPalette, keywords: 'tema color paleta oscuro claro fuente letra grosor google personalización compañías' },
+    { key: 'cursor', label: 'Cursor', icon: IconPointer, keywords: 'personalización puntero mouse ratón flecha mano tamaño' },
+    { key: 'celebraciones', label: 'Celebraciones', icon: IconConfetti, keywords: 'personalización emoji emojis animación autorizar cerrar' },
     { key: 'avatar', label: 'Mi avatar', icon: IconMoodSmile, keywords: 'avatar notion foto personaje' },
     { key: 'asistentes', label: 'Asistentes', icon: IconRobot, keywords: 'agentes avatar muñequitos 3d chat' },
     { key: 'firma', label: 'Mi firma', icon: IconSignature, keywords: 'firma gss manuscrita documento' },
@@ -303,51 +310,42 @@ export default function ProfileSettingsPanel({
   };
 
   // Appearance: color palette, light/dark mode and font
-  const { theme, setThemeMode, palette, setPalette, font } = useTheme();
+  const { theme, setThemeMode, palette, setPalette } = useTheme();
 
-  const persistAppearance = async (nextPalette: string, nextColorScheme: 'light' | 'dark', nextFont?: string) => {
-    try {
-      const submitData = new FormData();
-      submitData.append('name', formData.name);
-      submitData.append('email', formData.email);
-      submitData.append('themePalette', nextPalette);
-      submitData.append('colorScheme', nextColorScheme);
-      submitData.append('uiFont', nextFont ?? font);
-
-      const response = await fetch('/api/profile', { method: 'PUT', body: submitData });
-      if (!response.ok) {
-        const error = await response.json().catch(() => ({}));
-        setErrorMessage(error.error || 'Error al guardar la apariencia');
-        return;
-      }
-      // Refresh the JWT so navigating/reloading does not bring back the old session theme.
-      await update();
+  const persistAppearance = async (fields: AppearanceFields) => {
+    // The JWT is read again so navigating/reloading does not bring back the old session theme.
+    const result = await saveAppearance(fields, update);
+    if (result.ok) {
       setErrorMessage('');
-      // A new font is already in sight, and a notice above would move the list under the finger.
-      setSuccessMessage(nextFont ? '' : 'Apariencia actualizada');
-    } catch {
-      setErrorMessage('Error al guardar la apariencia');
+      setSuccessMessage('Apariencia actualizada');
+    } else {
+      setErrorMessage(result.error ?? 'Error al guardar la apariencia');
     }
   };
 
   const handlePaletteSelect = (key: string) => {
     setPalette(key);
-    void persistAppearance(key, theme);
+    void persistAppearance({ themePalette: key });
   };
 
   const handlePalettePreview = (key: string) => {
     setPalette(key);
   };
 
-  /** The font is already loaded and applied (FontSection). */
-  const handleFontSave = (key: string) => {
-    void persistAppearance(palette, theme, key);
+  /** The font is already in sight. A notice above would move the list under the finger: FontSection tells a failure. */
+  const handleFontSave = async (key: string) => {
+    const { ok } = await saveAppearance({ uiFont: key }, update);
+    if (ok) {
+      setErrorMessage('');
+      setSuccessMessage('');
+    }
+    return ok;
   };
 
   const handleColorSchemeChange = (value: string) => {
     const mode: 'light' | 'dark' = value === 'dark' ? 'dark' : 'light';
     setThemeMode(mode);
-    void persistAppearance(palette, mode);
+    void persistAppearance({ colorScheme: mode });
   };
 
   const filteredGroups = useMemo(() => {
@@ -500,6 +498,12 @@ export default function ProfileSettingsPanel({
       case 'firma':
         return <MiFirmaGssSection onResultado={showResult} />;
 
+      case 'cursor':
+        return <CursorSection />;
+
+      case 'celebraciones':
+        return <CelebrationSection />;
+
       case 'inicio':
         return <StartPageSection onResultado={showResult} />;
 
@@ -645,7 +649,7 @@ export default function ProfileSettingsPanel({
                 />
               </div>
 
-              <FontSection onSave={handleFontSave} />
+              <FontSection savedFont={session?.user?.uiFont ?? 'sistema'} onSave={handleFontSave} />
 
               <div>
                 <Text fw='var(--fw-strong, 600)' size='sm' mb={4}>

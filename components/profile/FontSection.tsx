@@ -55,11 +55,21 @@ function weightNote(details: FontDetails, wished: FontLevel): string | null {
  * come from SynerLink (`/api/ui-fonts`). A font is applied only after it has loaded; if it fails,
  * the current one stays.
  */
-export default function FontSection({ onSave }: { onSave: (key: string) => void }) {
+export default function FontSection({
+  savedFont,
+  onSave,
+}: {
+  /** Font of the profile when the page read it. */
+  savedFont: string;
+  /** False when the server did not keep it. */
+  onSave: (key: string) => Promise<boolean>;
+}) {
   const { font, setFont } = useTheme();
   const [details, setDetails] = useState<FontDetails | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; step: 'load' | 'save' } | null>(null);
+  const choice = useRef(0);
+  const lastSaved = useRef<string | null>(null);
 
   // Levels of the font in use. A failure here only hides the weight control.
   useEffect(() => {
@@ -76,18 +86,27 @@ export default function FontSection({ onSave }: { onSave: (key: string) => void 
   const current = parseFontKey(font) ?? { base: 'sistema', family: null, level: 400 as FontLevel };
 
   const choose = async (key: string) => {
+    const turn = ++choice.current;
     setLoadingKey(key);
-    setFailedKey(null);
+    setFailure(null);
     try {
       const next = await setFont(key);
       // Null: a later choice replaced this one, and that one reports its own result.
       if (!next) return;
       setLoadingKey(null);
-      onSave(key);
     } catch {
       setLoadingKey((now) => (now === key ? null : now));
-      setFailedKey(key);
+      setFailure({ key, step: 'load' });
+      return;
     }
+    if (await onSave(key)) {
+      lastSaved.current = key;
+      return;
+    }
+    // A later choice decides what stays on the page.
+    if (turn !== choice.current) return;
+    await setFont(lastSaved.current ?? savedFont).catch(() => null);
+    if (turn === choice.current) setFailure({ key, step: 'save' });
   };
   const chooseFamily = (base: string) => void choose(fontKeyOf(base, current.level));
 
@@ -177,10 +196,10 @@ export default function FontSection({ onSave }: { onSave: (key: string) => void 
           <Note text='Los números de esta letra tienen anchos distintos. Los valores en dinero conservan la letra original para que las columnas queden alineadas.' />
         )}
       </div>
-      {failedKey && (
+      {failure && (
         <Retry
-          text={`No se pudo cargar ${nameOf(failedKey)}. Se conserva la letra anterior.`}
-          onRetry={() => void choose(failedKey)}
+          text={`No se pudo ${failure.step === 'load' ? 'cargar' : 'guardar'} ${nameOf(failure.key)}. Se conserva la letra anterior.`}
+          onRetry={() => void choose(failure.key)}
         />
       )}
 

@@ -21,6 +21,7 @@ import {
   isClosedStatusId,
   showClosureNotification,
 } from '../../../../../lib/notifications/showClosureNotification';
+import { ASKS_CELEBRATION } from '../../../../../lib/ui/celebration';
 import {
   Title,
   Paper,
@@ -1825,6 +1826,7 @@ function ViewRequestPage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          ...ASKS_CELEBRATION,
         },
         body: JSON.stringify(updateData),
       });
@@ -1904,6 +1906,7 @@ function ViewRequestPage() {
               id: request?.id,
               subject: request?.subject,
               status: chosenStatus === 3 ? 'cancelled' : 'resolved',
+              celebrated: result?.celebrate === true,
             });
           }
           await addSystemNote('Se ha cerrado la solicitud');

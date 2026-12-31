@@ -34,12 +34,14 @@ import {
   readStoredPalette,
   resolvePrimaryColor,
 } from '../lib/theme/palettes';
+import { isSavingAppearance, saveAppearance } from '../lib/theme/appearanceSave';
 import { mantineTupleFromHex } from '../lib/theme/customPalette';
 import { duoMantineTuple, findDuoPalette } from '../lib/theme/duoPalettes';
 import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
 import FloatingSessionBars from './chat/FloatingSessionBars';
 import IdleSessionGuard from './auth/IdleSessionGuard';
+import CursorStyle from './theme/CursorStyle';
 import {
   appCssVariablesResolver,
   buildDarkTheme,
@@ -114,7 +116,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   const sessionColorScheme = session?.user?.colorScheme;
   const sessionFont = session?.user?.uiFont;
   useEffect(() => {
-    if (!mounted) return;
+    // The refresh after the last save brings the final values.
+    if (!mounted || isSavingAppearance()) return;
     if (isValidPaletteKey(sessionPalette)) {
       setPaletteState(sessionPalette);
     }
@@ -165,15 +168,8 @@ function ThemeProvider({ children }: { children: ReactNode }) {
    */
   const persistColorScheme = (mode: AppTheme) => {
     if (!session?.user) return;
-    void (async () => {
-      try {
-        const body = new FormData();
-        body.append('colorScheme', mode);
-        await fetch('/api/profile', { method: 'PUT', body });
-      } catch {
-        // Si falla la red, el DOM/localStorage ya quedaron; el perfil se reintenta al próximo cambio.
-      }
-    })();
+    // If it fails, the page already shows the new mode and the next change saves it again.
+    void saveAppearance({ colorScheme: mode });
   };
 
   const setThemeMode = (mode: AppTheme) => {
@@ -259,6 +255,7 @@ export function Providers({
             <FloatingSessionBars />
             {/* Idle timeout and absolute session limit (account security, 2026-12-10). */}
             <IdleSessionGuard />
+            <CursorStyle />
           </SapProvider>
         </UserProvider>
       </ThemeProvider>
