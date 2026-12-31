@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowsLeftRight, IconArrowsUpDown, IconArrowUp, IconChevronDown, IconLock, IconMinus, IconPlus } from '@tabler/icons-react';
-import { areaKey, fitsTogether, NO_AREA, place, placeAround, route, teamKey, type Way } from '../../../lib/agent-talks/org-layout';
+import { areaKey, arrowed, fitsTogether, NO_AREA, place, placeAround, route, teamKey, type Way } from '../../../lib/agent-talks/org-layout';
 import { areKin, bossOf, companyWords, directionWords, isUnder, lineKey, liveDirection, partnersOf, roleWords, talkWords, teamOf, type Direction, type OrgAgent } from '../../../lib/agent-talks/org-view';
 import type { OrgScreen, Pick } from './OrgPanels';
 import { CompanyMark, Face } from './parts';
@@ -33,6 +33,11 @@ export function Badge({ agent, size }: { agent: OrgAgent; size: number }) {
   );
 }
 export const operatorWords = (operator: string | null) => (operator ? `Operador: ${operator}` : 'Sin operador registrado');
+
+const DirectLine = ({ points, atStart = false, atEnd = false }: { points: Array<[number, number]>; atStart?: boolean; atEnd?: boolean }) => {
+  const { path, heads } = arrowed(points, atStart, atEnd);
+  return <><path d={path} className={css.direct} />{heads.map((d) => <path key={d} d={d} className={css.tip} data-testid='org-tip' />)}</>;
+};
 
 const EDGE = 120;
 const between = (low: number, value: number, high: number) => Math.min(high, Math.max(low, value));
@@ -229,7 +234,7 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
   const inTree = (code: string) => bossOf(draft, code) !== null || teamOf(draft, codes, code).length > 0;
   const card = (code: string, move?: string) => (
     <>
-      <Badge agent={agentOf(code)} size={40} />
+      <Badge agent={agentOf(code)} size={48} />
       <span className={css.words}>
         <span className={css.name}>{nameOf(code)}</span>
         <span className={css.sub}>{move ?? (inTree(code) ? placeWords(agentOf(code)) : companyWords(agentOf(code)))}</span>
@@ -273,17 +278,10 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
       >
         <div ref={world} className={css.world}>
           <svg width={placement.width} height={placement.height} aria-hidden>
-            <defs>
-              <marker id='org-tip' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='14' markerHeight='14' markerUnits='userSpaceOnUse' orient='auto-start-reverse'>
-                <path d='M0 0 10 5 0 10z' className={css.tip} />
-              </marker>
-            </defs>
             {[...placement.links].sort((p, q) => reach(q) - reach(p)).map((l) => wire(l.boss, l.agent, l.path, <path d={l.path} className={css.rail} />))}
             {lines.map((l) => {
               const direction = liveDirection(data.agents, draft, l.a, l.b);
-              return wire(l.a, l.b, l.path, (
-                <path d={l.path} className={css.direct} markerEnd={direction !== 'ba' ? 'url(#org-tip)' : undefined} markerStart={direction !== 'ab' ? 'url(#org-tip)' : undefined} />
-              ));
+              return wire(l.a, l.b, l.path, <DirectLine points={l.points} atStart={direction !== 'ab'} atEnd={direction !== 'ba'} />);
             })}
           </svg>
           {placement.headings.map((h) => (h.area ? (
@@ -301,7 +299,7 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
               const area = key.slice(areaKey('').length);
               return (
                 <UnstyledButton key={key} className={css.pack} data-far={(near && !linked) || undefined} style={{ left: box.x, top: box.y }} aria-label={`Mostrar ${area}, ${members.length === 1 ? '1 agente' : `${members.length} agentes`}`} onClick={() => onFold(key)}>
-                  {members.slice(0, 4).map((c) => <Face key={c} agent={agentOf(c)} code={c} name={nameOf(c)} size={28} />)}
+                  {members.slice(0, 4).map((c) => <Face key={c} agent={agentOf(c)} code={c} name={nameOf(c)} size={32} />)}
                   <b>{members.length > 4 ? `y ${members.length - 4} más` : 'Mostrar'}</b>
                 </UnstyledButton>
               );
@@ -332,7 +330,7 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
       </div>
       <div className={css.legend}>
         {placement.links.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h34' className={css.rail} /></svg>Jefe y equipo</span>}
-        {lines.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h25' className={css.direct} /><path d='M22 0l12 6-12 6z' className={css.tip} /></svg>Línea directa, sin jerarquía</span>}
+        {lines.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><DirectLine points={[[0, 6], [34, 6]]} atEnd /></svg>Línea directa, sin jerarquía</span>}
         {(marks.has('ab') || marks.has('ba')) && <span><Arrow direction='ab' toward='right' />La flecha señala a quien responde</span>}
         {marks.has('both') && <span><Arrow direction='both' toward='right' />Se preguntan</span>}
         {marks.has('none') && <span><Arrow direction='none' />No se comunican</span>}

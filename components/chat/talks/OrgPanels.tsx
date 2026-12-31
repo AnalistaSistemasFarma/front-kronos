@@ -41,7 +41,7 @@ function LineRow({ screen, line, other }: { screen: OrgScreen; line: OrgLine; ot
   return (
     <li>
       <UnstyledButton className={css.lineRow} onClick={() => screen.choose({ kind: 'line', a: line.from, b: line.to })} data-testid={`org-line-${line.from}-${line.to}`}>
-        <Face agent={screen.agentOf(other)} code={other} name={screen.nameOf(other)} size={28} />
+        <Face agent={screen.agentOf(other)} code={other} name={screen.nameOf(other)} size={36} />
         <span className={base.main}>
           <span>{screen.nameOf(other)}</span>
           <span className={base.sub}>{topicWords(line, screen.data.topics)}</span>

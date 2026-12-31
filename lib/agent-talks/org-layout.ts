@@ -4,7 +4,7 @@ import { bossOf, teamOf, type OrgAgent, type OrgDraft } from './org-view';
 
 const CARD_WIDTH = 208;
 const CARD_HEIGHT = 104;
-const GAP = 56;
+const GAP = 72;
 const ROW_GAP = 42;
 const INDENT = 56;
 const COLUMNS = 4;
@@ -26,6 +26,7 @@ export interface Placement {
   height: number;
 }
 export type Way = 'up' | 'down' | 'left' | 'right';
+/** `path`: from card to card, for the pointer. The eye sees `arrowed(points)`. */
 export interface RoutedLine { a: string; b: string; key: string; path: string; points: Point[]; at: Point; /** Where `b` is from the button of the line. */ toward: Way }
 
 export const NO_AREA = 'Sin área registrada';
@@ -167,10 +168,23 @@ export function fitsTogether(placement: Placement, codes: Iterable<string>): boo
 
 /** With more lines the drawing stops being readable, and the cards already say who asks whom. */
 const MAX_DRAWN = 4;
+/** Clean drawings to compare: more of them take time and change little. */
+const ENOUGH = 6;
+/** A line closer than this to the hierarchy looks like a part of it. */
+const RAIL_APART = 12;
 /** Two lines closer than this look like one. */
-const APART = 12;
+export const APART = 20;
+/** The same for two ends on one side of a card, where each one can have an arrowhead. */
+export const END_APART = 24;
+const CORNER = 8;
+/** The arrowhead: the same length and width everywhere. Its tip ends before the border of the card. */
+const HEAD = 10;
+const TIP_GAP = 3;
+/** The straight part of a line next to a card: the head, 8 px of line that the eye can follow, and then the corner. */
+export const END_RUN = TIP_GAP + HEAD + 8 + CORNER + 1;
 
-interface Port { x: number; y: number; nextX: number; nextY: number; horizontal: boolean }
+type Side = 'left' | 'right' | 'bottom';
+interface Port { x: number; y: number; nextX: number; nextY: number; horizontal: boolean; side: Side; offset: number }
 type Track = [Point, Point];
 const sorted = (values: Iterable<number>) => [...new Set(values)].sort((a, b) => a - b);
 const tracksOf = (points: Point[]) => points.slice(1).map((p, i): Track => [points[i], p]);
@@ -184,25 +198,55 @@ function pointsOf(path: string): Point[] {
   return points;
 }
 
-/** Draws these pairs, all of them or none: a drawing with a tangle, or with a line that is missing, says less than the cards. */
+/**
+ * Draws these pairs, all of them or none: a drawing with a tangle, or with a line that is missing, says less than the cards.
+ * The first line takes the best way, so each order gives another drawing: the best one has the fewest lines on a shared side, and then the shortest lines.
+ */
 export function route(placement: Placement, draft: OrgDraft, codes: string[], keys: string[]): RoutedLine[] {
   if (!keys.length || keys.length > MAX_DRAWN) return [];
   const rails = placement.links.flatMap((l) => tracksOf(pointsOf(l.path)));
-  // The first line takes the best way, so another order can give a clean drawing.
+  let best: RoutedLine[] = [];
+  let least = Infinity;
+  let clean = 0;
   for (const order of ordersOf(keys)) {
     const lines = draw(placement, draft, codes, order, rails);
-    if (lines.length === keys.length && isClean(lines.map((l) => l.points), rails)) return lines;
+    const paths = lines.map((l) => l.points);
+    if (lines.length < keys.length || !paths.every(hasEndRuns) || !areApart(paths) || !isClean(paths, rails)) continue;
+    const value = sharedSides(paths) * 1e6 + paths.reduce((sum, path) => sum + tracksOf(path).reduce((all, [p, q]) => all + 30 + distanceOf(p, q), 0), 0);
+    if (value < least) { least = value; best = lines; }
+    if (++clean === ENOUGH) break;
   }
-  return [];
+  return best;
 }
 
+const distanceOf = (p: Point, q: Point) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+/** For each two ends on the same side of a card: the space between them, and between the first corners of the two lines. */
+function pairsOnOneSide(paths: Point[][]): Array<{ ends: number; corners: number }> {
+  const ends = paths.map((path) => [[path[0], path[1]], [path[path.length - 1], path[path.length - 2]]]);
+  return ends.flatMap((mine, i) => ends.slice(i + 1).flatMap((others) => mine.flatMap(([p, pn]) => others.flatMap(([q, qn]) => {
+    // Along the line, and along the side of the card.
+    const [along, side, size] = p[1] === pn[1] ? [0, 1, CARD_HEIGHT] : [1, 0, CARD_WIDTH];
+    const together = pn[side] === p[side] && qn[side] === q[side] && p[along] === q[along] && Math.sign(pn[along] - p[along]) === Math.sign(qn[along] - q[along]) && Math.abs(p[side] - q[side]) < size;
+    return together ? [{ ends: Math.abs(p[side] - q[side]), corners: Math.abs(pn[along] - qn[along]) }] : [];
+  }))));
+}
+export const sharedSides = (paths: Point[][]) => pairsOnOneSide(paths).length;
+/** Two lines on the same side of a card have a clear space between their ends and between their first corners. */
+export const areApart = (paths: Point[][]) => pairsOnOneSide(paths).every((p) => p.ends >= END_APART && p.corners >= APART);
+
 const ordersOf = (keys: string[]): string[][] => (keys.length < 2 ? [keys] : keys.flatMap((k, i) => ordersOf([...keys.slice(0, i), ...keys.slice(i + 1)]).map((rest) => [k, ...rest])));
+
+/** Both ends have room for a whole arrowhead before the first corner. */
+export function hasEndRuns(points: Point[]): boolean {
+  const length = (i: number) => Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+  return points.length > 1 && (points.length === 2 ? length(1) >= 2 * END_RUN : length(1) >= END_RUN && length(points.length - 1) >= END_RUN);
+}
 
 /** No two lines cross or run together, and no line runs over the hierarchy. */
 export function isClean(paths: Point[][], rails: Track[]): boolean {
   return paths.every((path, i) => tracksOf(path).every(([p, q]) => {
-    const touches = (others: Track[], cross: boolean) => others.some(([r, t]) => meet(p[0], p[1], q[0], q[1], r, t) === 'same' || (cross && meet(p[0], p[1], q[0], q[1], r, t) === 'cross'));
-    return !touches(rails, false) && !paths.slice(i + 1).some((other) => touches(tracksOf(other), true));
+    const meets = (others: Track[], apart: number) => others.map(([r, t]) => meet(p[0], p[1], q[0], q[1], r, t, apart));
+    return !meets(rails, RAIL_APART).includes('same') && !paths.slice(i + 1).some((other) => meets(tracksOf(other), APART).some(Boolean));
   }));
 }
 
@@ -216,42 +260,59 @@ function draw(placement: Placement, draft: OrgDraft, codes: string[], keys: stri
     ...dots.map((o): Rect => [o.x - 18, o.y - 18, o.x + 18, o.y + 18]),
     ...folds.map((f): Rect => [f.x, f.y, f.x + 96, f.y + 44]),
   ];
-  const lanesX = [-28, -14, width + 14, width + 28, width + 42, ...all.flatMap((b) => [14, 28, 42].flatMap((o) => [b.x - o, b.x + b.w + o]))];
-  const lanesY = [-14, height + 14, height + 28, ...all.flatMap((b) => [b.y + b.h + 14, b.y + b.h + 28, b.y - 14])];
-  const used = [...rails];
+  const lanesX = [-28, -14, width + 14, width + 28, width + 42, ...all.flatMap((b) => [14, END_RUN, END_RUN + APART].flatMap((o) => [b.x - o, b.x + b.w + o]))];
+  const lanesY = [-14, height + 14, height + 28, ...all.flatMap((b) => [b.y + b.h + 14, b.y + b.h + END_RUN, b.y - 14])];
+  const used: Track[] = [];
   const lines: RoutedLine[] = [];
-  const taken: Record<string, number> = {};
+  /** The ends that each card already has. */
+  const taken: Record<string, Port[]> = {};
 
-  const portsOf = (code: string): Port[] => {
+  /** `share`: also the sides that already have a line. */
+  const portsOf = (code: string, share: boolean): Port[] => {
     const box = boxes[code];
-    const turn = taken[code] ?? 0;
-    const middle = box.y + box.h / 2 + [0, -18, 18, -36][turn % MAX_DRAWN];
-    const ports: Port[] = [
-      { x: box.x, y: middle, nextX: box.x - 14, nextY: middle, horizontal: true },
-      { x: box.x + box.w, y: middle, nextX: box.x + box.w + 14, nextY: middle, horizontal: true },
-    ];
-    if (!box.deep && !teamOf(draft, codes, code).length && !bossOf(draft, code)) {
-      const center = box.x + box.w / 2 + [0, -30, 30, -60][turn % MAX_DRAWN];
-      ports.push({ x: center, y: box.y + box.h, nextX: center, nextY: box.y + box.h + 14, horizontal: false });
-    }
-    return ports;
+    const mine = taken[code] ?? [];
+    const sides: Side[] = box.deep || teamOf(draft, codes, code).length || bossOf(draft, code) ? ['left', 'right'] : ['left', 'right', 'bottom'];
+    return sides.flatMap((side) => {
+      const busy = mine.filter((p) => p.side === side);
+      if (busy.length && !share) return [];
+      return (busy.length ? [0, -END_APART, END_APART] : [0]).filter((offset) => busy.every((p) => Math.abs(p.offset - offset) >= END_APART)).map((offset): Port => {
+        if (side === 'bottom') {
+          const [x, y] = [box.x + box.w / 2 + offset, box.y + box.h];
+          return { x, y, nextX: x, nextY: y + END_RUN, horizontal: false, side, offset };
+        }
+        const [x, y, out] = side === 'left' ? [box.x, box.y + box.h / 2 + offset, -1] : [box.x + box.w, box.y + box.h / 2 + offset, 1];
+        return { x, y, nextX: x + out * END_RUN, nextY: y, horizontal: true, side, offset };
+      });
+    });
   };
 
   for (const key of keys) {
     const [a, b] = key.split('|');
     const [seatA, seatB] = [seat(a), seat(b)];
     if (!seatA || !seatB || seatA === seatB) continue;
-    const [from, to] = [portsOf(seatA), portsOf(seatB)];
-    const ends = [...from, ...to];
-    const points = search(sorted([...lanesX, ...ends.map((p) => p.nextX)]), sorted([...lanesY, ...ends.map((p) => p.nextY)]), from, to, walls, used);
-    if (!points) continue;
+    const find = (share: boolean) => {
+      const [from, to] = [portsOf(seatA, share), portsOf(seatB, share)];
+      const ends = [...from, ...to];
+      const points = search(sorted([...lanesX, ...ends.map((p) => p.nextX)]), sorted([...lanesY, ...ends.map((p) => p.nextY)]), from, to, [...walls, ...ends.map(stubOf)], rails, used);
+      return points && { points, start: portAt(from, points[0]), end: portAt(to, points[points.length - 1]) };
+    };
+    // A side of its own first. A shared side only when the free ones give no clean way.
+    let found = find(false);
+    if (!found || !isClean([...lines.map((l) => l.points), found.points], rails)) found = find(true) ?? found;
+    if (!found) continue;
+    const { points, start, end } = found;
     used.push(...tracksOf(points));
-    taken[seatA] = (taken[seatA] ?? 0) + 1;
-    taken[seatB] = (taken[seatB] ?? 0) + 1;
+    (taken[seatA] ??= []).push(start);
+    (taken[seatB] ??= []).push(end);
     lines.push({ a, b, key, path: rounded(points), points, ...chipSpot(points, [...all, ...titles], [...dots.map((o): Point => [o.x, o.y]), ...lines.map((l) => l.at)]) });
   }
   return lines;
 }
+
+const portAt = (ports: Port[], [x, y]: Point) => ports.find((p) => p.x === x && p.y === y) ?? ports[0];
+
+/** The straight part next to a card belongs to the arrowhead: no line turns on it or goes over it. */
+const stubOf = (p: Port): Rect => [Math.min(p.x, p.nextX) - (p.horizontal ? 0 : 1), Math.min(p.y, p.nextY) - (p.horizontal ? 1 : 0), Math.max(p.x, p.nextX) + (p.horizontal ? 0 : 1), Math.max(p.y, p.nextY) + (p.horizontal ? 1 : 0)];
 
 /** The button of a line goes near the middle of a long part, away from the cards, the headings and the other buttons. */
 function chipSpot(path: Point[], boxes: Array<Pick<Box, 'x' | 'y' | 'w' | 'h'>>, others: Point[]): Pick<RoutedLine, 'at' | 'toward'> {
@@ -275,11 +336,11 @@ function chipSpot(path: Point[], boxes: Array<Pick<Box, 'x' | 'y' | 'w' | 'h'>>,
 const overlap = (a1: number, a2: number, b1: number, b2: number) => Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2));
 
 /** How a part of a line meets a used track. */
-function meet(x1: number, y1: number, x2: number, y2: number, p: Point, q: Point): 'same' | 'cross' | null {
+function meet(x1: number, y1: number, x2: number, y2: number, p: Point, q: Point, apart: number): 'same' | 'cross' | null {
   const vertical = x1 === x2;
   if ((p[0] === q[0]) === vertical) {
     const distance = vertical ? Math.abs(p[0] - x1) : Math.abs(p[1] - y1);
-    return distance < APART && (vertical ? overlap(p[1], q[1], y1, y2) : overlap(p[0], q[0], x1, x2)) > 1 ? 'same' : null;
+    return distance < apart && (vertical ? overlap(p[1], q[1], y1, y2) : overlap(p[0], q[0], x1, x2)) > 1 ? 'same' : null;
   }
   const [h1, h2, hy] = vertical ? [p[0], q[0], p[1]] : [x1, x2, y1];
   const [vx, v1, v2] = vertical ? [x1, y1, y2] : [p[0], p[1], q[1]];
@@ -287,14 +348,14 @@ function meet(x1: number, y1: number, x2: number, y2: number, p: Point, q: Point
 }
 
 /** Two lines on the same track cost a lot. A crossing costs less, but more than a detour. */
-function costOf(x1: number, y1: number, x2: number, y2: number, used: Track[]): number {
+function costOf(x1: number, y1: number, x2: number, y2: number, rails: Track[], used: Track[]): number {
   let cost = 0;
-  for (const [p, q] of used) cost += { same: 2000, cross: 400, none: 0 }[meet(x1, y1, x2, y2, p, q) ?? 'none'];
+  for (const [tracks, apart] of [[rails, RAIL_APART], [used, APART]] as const) for (const [p, q] of tracks) cost += { same: 2000, cross: 400, none: 0 }[meet(x1, y1, x2, y2, p, q, apart) ?? 'none'];
   return cost;
 }
 
 /** The cheapest path (Dijkstra) over the lanes. Each place has two states, horizontal or vertical, because a turn also has a cost. */
-function search(xs: number[], ys: number[], from: Port[], to: Port[], walls: Rect[], used: Track[]): Point[] | null {
+function search(xs: number[], ys: number[], from: Port[], to: Port[], walls: Rect[], rails: Track[], used: Track[]): Point[] | null {
   const hits = (x1: number, y1: number, x2: number, y2: number) => {
     const [left, right, top, bottom] = [Math.min(x1, x2), Math.max(x1, x2), Math.min(y1, y2), Math.max(y1, y2)];
     return walls.some((w) => right > w[0] && left < w[2] && bottom > w[1] && top < w[3]);
@@ -363,7 +424,7 @@ function search(xs: number[], ys: number[], from: Port[], to: Port[], walls: Rec
     for (const step of [-1, 1]) {
       const [a, b] = horizontal ? [i + step, j] : [i, j + step];
       if (a < 0 || b < 0 || a >= columns || b >= ys.length || hits(xs[i], ys[j], xs[a], ys[b])) continue;
-      relax(node(a, b, horizontal), cost + Math.abs(xs[a] - xs[i]) + Math.abs(ys[b] - ys[j]) + costOf(xs[i], ys[j], xs[a], ys[b], used));
+      relax(node(a, b, horizontal), cost + Math.abs(xs[a] - xs[i]) + Math.abs(ys[b] - ys[j]) + costOf(xs[i], ys[j], xs[a], ys[b], rails, used));
     }
   }
   return null;
@@ -383,7 +444,7 @@ function rounded(points: Point[]): string {
   let path = `M${points[0]}`;
   for (let i = 1; i < points.length - 1; i++) {
     const [a, b, c] = [points[i - 1], points[i], points[i + 1]];
-    const radius = Math.min(8, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
+    const radius = Math.min(CORNER, Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, Math.hypot(c[0] - b[0], c[1] - b[1]) / 2);
     const toward = (p: Point, q: Point): Point => {
       const length = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
       return [p[0] + ((q[0] - p[0]) * radius) / length, p[1] + ((q[1] - p[1]) * radius) / length];
@@ -391,4 +452,23 @@ function rounded(points: Point[]): string {
     path += `L${toward(b, a)}Q${b} ${toward(b, c)}`;
   }
   return `${path}L${points[points.length - 1]}`;
+}
+
+/** What the eye sees of a line: the stroke stops at the base of each arrowhead, so a thick line never shows at the sides of the tip. */
+export function arrowed(points: Point[], atStart: boolean, atEnd: boolean): { path: string; heads: string[] } {
+  const line = [...points];
+  const heads: string[] = [];
+  const cut = (end: number, next: number) => {
+    const [[x, y], [nx, ny]] = [points[end], points[next]];
+    const length = Math.hypot(nx - x, ny - y) || 1;
+    const [ux, uy] = [(nx - x) / length, (ny - y) / length];
+    const at = (along: number, side: number): Point => [x + ux * along - uy * side, y + uy * along + ux * side];
+    const base = TIP_GAP + HEAD;
+    heads.push(`M${at(TIP_GAP, 0)}L${at(base, HEAD / 2)}L${at(base, -HEAD / 2)}Z`);
+    // Half a pixel under the head: without it, a thin gap shows at some sizes.
+    line[end] = at(base - 0.5, 0);
+  };
+  if (atStart) cut(0, 1);
+  if (atEnd) cut(points.length - 1, points.length - 2);
+  return { path: rounded(line), heads };
 }

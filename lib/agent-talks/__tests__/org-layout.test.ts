@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaKey, fitsTogether, holdersOf, isClean, NO_AREA, place, placeAround, route, teamKey, type Placement, type RoutedLine } from '../org-layout';
+import { APART, areApart, areaKey, arrowed, END_APART, END_RUN, fitsTogether, hasEndRuns, holdersOf, isClean, NO_AREA, place, placeAround, route, sharedSides, teamKey, type Placement, type RoutedLine } from '../org-layout';
 import { linesOf, type OrgAgent, type OrgDraft, type OrgLine } from '../org-view';
 
 const agent = (code: string, area: string | null = null): OrgAgent => ({ code, name: code, avatarUrl: null, avatarVersion: null, area, operator: null, connected: true, canReceive: true, blocked: false, companies: [], allCompanies: false });
@@ -86,6 +86,72 @@ describe('route', () => {
     expect(around.headings.map((h) => [h.text, h.count])).toEqual([['One', 5], ['Two', 4]]);
     expect(fitsTogether(around, ['m0', ...partners])).toBe(true);
   });
+  it('every drawn line has room for a whole arrowhead at both ends, on every side of a card', () => {
+    const placed = place(agents, draft, none);
+    const pairs = agents.flatMap((p, i) => agents.slice(i + 1).map((q) => `${p.code}|${q.code}`));
+    const stars = agents.flatMap((p) => [2, 3, 4].map((count) => agents.filter((q) => q !== p).slice(0, count).map((q) => `${p.code}|${q.code}`)));
+    const sides = new Set<string>();
+    let drawnLines = 0;
+    for (const l of [...pairs.map((k) => [k]), ...stars].flatMap((keys) => route(placed, draft, codes, keys))) {
+      drawnLines++;
+      const last = l.points.length - 1;
+      for (const [end, next, code] of [[0, 1, l.a], [last, last - 1, l.b]] as const) {
+        const [[x, y], [nx, ny], box] = [l.points[end], l.points[next], placed.boxes[code]];
+        const side = x === box.x ? 'left' : x === box.x + box.w ? 'right' : y === box.y + box.h ? 'bottom' : 'none';
+        sides.add(side);
+        // Straight out of its side, and long enough.
+        expect(side === 'bottom' ? [nx, ny - y] : [side === 'left' ? x - nx : nx - x, ny]).toEqual(side === 'bottom' ? [x, expect.any(Number)] : [expect.any(Number), y]);
+        expect(side === 'bottom' ? ny - y : side === 'left' ? x - nx : nx - x).toBeGreaterThanOrEqual(last === 1 ? 2 * END_RUN : END_RUN);
+      }
+    }
+    expect(drawnLines).toBeGreaterThan(100);
+    expect([...sides].sort()).toEqual(['bottom', 'left', 'right']);
+  });
+  it('the lines of an agent leave from different sides, and two on the same side have a clear space', () => {
+    const placed = place(agents, draft, none);
+    // A neighbour on each side, and one more agent below: each line has its own side.
+    for (const keys of [['s0|s1', 's1|s2'], ['s0|s1', 's1|s2', 's1|s5']]) {
+      const lines = route(placed, draft, codes, keys);
+      expect(lines).toHaveLength(keys.length);
+      expect(sharedSides(lines.map((l) => l.points))).toBe(0);
+    }
+    let shared = 0;
+    for (const p of agents) for (const count of [2, 3, 4]) for (let from = 0; from < agents.length - count; from += 6) {
+      const paths = route(placed, draft, codes, agents.filter((q) => q !== p).slice(from, from + count).map((q) => `${p.code}|${q.code}`)).map((l) => l.points);
+      expect(areApart(paths)).toBe(true);
+      const { x, y, w, h } = placed.boxes[p.code];
+      const ends = paths.map((points) => (points[0][0] >= x && points[0][0] <= x + w && points[0][1] >= y && points[0][1] <= y + h ? points : [...points].reverse()));
+      ends.forEach((one, i) => ends.slice(i + 1).forEach((other) => {
+        const along = one[0][0] === other[0][0] && [x, x + w].includes(one[0][0]) ? 0 : one[0][1] === other[0][1] && one[0][1] === y + h ? 1 : null;
+        if (along === null) return;
+        shared++;
+        expect(Math.abs(one[0][1 - along] - other[0][1 - along])).toBeGreaterThanOrEqual(24);
+        expect(Math.abs(one[1][along] - other[1][along])).toBeGreaterThanOrEqual(20);
+      }));
+    }
+    expect(shared).toBeGreaterThan(0);
+  }, 30_000);
+  it('refuses two ends, or two first corners, that are too near on one side', () => {
+    const path = (y: number, x: number): Array<[number, number]> => [[0, y], [x, y], [x, 200 + 2 * y], [300, 200 + 2 * y]];
+    expect(areApart([path(0, END_RUN), path(END_APART, END_RUN + APART)])).toBe(true);
+    expect(areApart([path(0, END_RUN), path(END_APART - 1, END_RUN + APART)])).toBe(false);
+    expect(areApart([path(0, END_RUN), path(END_APART, END_RUN + APART - 1)])).toBe(false);
+    // Another card in the same column.
+    expect(areApart([path(0, END_RUN), path(146, END_RUN)])).toBe(true);
+  });
+  it('refuses a line with a corner under the arrowhead', () => {
+    expect(hasEndRuns([[0, 0], [END_RUN, 0], [END_RUN, 90], [200, 90]])).toBe(true);
+    expect(hasEndRuns([[0, 0], [14, 0], [14, 90], [200, 90]])).toBe(false);
+    expect(hasEndRuns([[0, 0], [150, 0], [150, 90], [150 + END_RUN - 1, 90]])).toBe(false);
+    expect(hasEndRuns([[0, 0], [2 * END_RUN - 1, 0]])).toBe(false);
+  });
+  it('the line stops at the base of the head, and the tip stops before the card, in one and in both directions', () => {
+    const points: Array<[number, number]> = [[0, 0], [60, 0], [60, 90]];
+    expect(arrowed(points, false, true)).toEqual({ path: 'M0,0L52,0Q60,0 60,8L60,77.5', heads: ['M60,87L65,77L55,77Z'] });
+    expect(arrowed(points, true, true).heads).toEqual(['M3,0L13,5L13,-5Z', 'M60,87L65,77L55,77Z']);
+    expect(arrowed(points, true, true).path).toMatch(/^M12.5,0L/);
+    expect(arrowed(points, false, false).heads).toEqual([]);
+  });
   it('draws no line inside a closed team', () => {
     expect(drawn(draft, ['d|e'], new Set([teamKey('a')]))).toEqual([]);
   });
@@ -95,7 +161,7 @@ describe('isClean', () => {
   it('refuses a crossing, two lines that look like one, and a line over the hierarchy', () => {
     const flat = (y: number): Array<[number, number]> => [[0, y], [100, y]];
     expect(isClean([flat(0), flat(40)], [])).toBe(true);
-    expect(isClean([flat(0), flat(5)], [])).toBe(false);
+    expect(isClean([flat(0), flat(APART - 1)], [])).toBe(false);
     expect(isClean([flat(0), [[50, -20], [50, 20]]], [])).toBe(false);
     expect(isClean([flat(0)], [[[20, 3], [80, 3]]])).toBe(false);
   });
