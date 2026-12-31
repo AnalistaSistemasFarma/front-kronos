@@ -15,6 +15,7 @@ import {
 } from '@mantine/core';
 import { IconCheck, IconSearch } from '@tabler/icons-react';
 import { useTheme } from '../providers';
+import { chooseFont } from '../../lib/theme/fontChoice';
 import { FONTS } from '../../lib/theme/fonts';
 import { fetchFontFile, FONT_SAMPLE_TEXT, prepareFont, type FontDetails } from '../../lib/theme/fontPaint';
 import {
@@ -68,8 +69,6 @@ export default function FontSection({
   const [details, setDetails] = useState<FontDetails | null>(null);
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ key: string; step: 'load' | 'save' } | null>(null);
-  const choice = useRef(0);
-  const lastSaved = useRef<string | null>(null);
 
   // Levels of the font in use. A failure here only hides the weight control.
   useEffect(() => {
@@ -85,28 +84,19 @@ export default function FontSection({
 
   const current = parseFontKey(font) ?? { base: 'sistema', family: null, level: 400 as FontLevel };
 
-  const choose = async (key: string) => {
-    const turn = ++choice.current;
+  const choose = (key: string) => {
     setLoadingKey(key);
     setFailure(null);
-    try {
-      const next = await setFont(key);
-      // Null: a later choice replaced this one, and that one reports its own result.
-      if (!next) return;
-      setLoadingKey(null);
-    } catch {
-      setLoadingKey((now) => (now === key ? null : now));
-      setFailure({ key, step: 'load' });
-      return;
-    }
-    if (await onSave(key)) {
-      lastSaved.current = key;
-      return;
-    }
-    // A later choice decides what stays on the page.
-    if (turn !== choice.current) return;
-    await setFont(lastSaved.current ?? savedFont).catch(() => null);
-    if (turn === choice.current) setFailure({ key, step: 'save' });
+    return chooseFont(key, {
+      apply: setFont,
+      save: onSave,
+      savedFont,
+      onShown: () => setLoadingKey(null),
+      onFailure: (step) => {
+        setLoadingKey(null);
+        setFailure({ key, step });
+      },
+    });
   };
   const chooseFamily = (base: string) => void choose(fontKeyOf(base, current.level));
 

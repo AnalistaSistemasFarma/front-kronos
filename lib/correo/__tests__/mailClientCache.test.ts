@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EstadoCorreo, HiloVista, MensajeLista } from '../../../components/correo/correoClient';
 import { clearClientSessionArtifacts } from '../../auth/logout';
+import { FONT_PAINT_STORAGE_KEY, storeFontKey, storePaint } from '../../theme/fontPaint';
+import { FONT_STORAGE_KEY } from '../../theme/fonts';
 import {
   applyLocalChanges,
   clearMailCache,
@@ -172,6 +174,18 @@ describe('Mail cache · logout', () => {
     clearClientSessionArtifacts();
     expect(session.length).toBe(0);
     expectEmpty(LAURA);
+  });
+
+  it('the logout cleanup forgets the font of the person', () => {
+    local.setItem(FONT_STORAGE_KEY, 'google:Lato');
+    local.setItem(FONT_PAINT_STORAGE_KEY, '{}');
+    clearClientSessionArtifacts();
+    expect(local.getItem(FONT_STORAGE_KEY)).toBeNull();
+    // A font that was still loading does not write it again.
+    storeFontKey('google:Lato');
+    storePaint({} as Parameters<typeof storePaint>[0]);
+    expect(local.getItem(FONT_STORAGE_KEY)).toBeNull();
+    expect(local.getItem(FONT_PAINT_STORAGE_KEY)).toBeNull();
   });
 
   it('a response that arrives after logout is not stored', () => {
