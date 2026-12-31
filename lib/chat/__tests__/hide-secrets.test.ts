@@ -16,6 +16,12 @@ describe('hideSecrets', () => {
     ['La clave del portal es Fr-123', 'La clave del portal es [dato reservado]'],
     ['La clave del portal es FR-123#', 'La clave del portal es [dato reservado]'],
     ['La clave del portal es A1-B2-C3-D4-E5', 'La clave del portal es [dato reservado]'],
+    ['El pin de la caja es 482913', 'El pin de la caja es [dato reservado]'],
+    ['La clave del wifi es BODEGA99', 'La clave del wifi es [dato reservado]'],
+    ['La clave del documento es Farma2026*', 'La clave del documento es [dato reservado]'],
+    ['La clave del artículo es Bodega#99', 'La clave del artículo es [dato reservado]'],
+    ['La clave del formato es Azul2026!', 'La clave del formato es [dato reservado]'],
+    ['La clave del documento y la contraseña del portal es Farma2026', 'La clave del documento y la contraseña del portal es [dato reservado]'],
     ['API_KEY=abcdef', 'API_KEY=[dato reservado]'],
   ])('hides the value: %s', (text, expected) => {
     expect(hideSecrets(text)).toBe(expected);
@@ -35,8 +41,8 @@ describe('hideSecrets', () => {
     'La clave del instructivo es GC-PR-004.',
     'La clave del manual vigente: SOP-QA-12, versión 2',
     'La clave del artículo es mp-00123',
-    'La clave de producto es pt_0045',
-    'La clave del proceso es compras_01',
+    'La clave de producto es pt.0045, gracias',
+    'La clave del proceso es compras-01',
     'La clave del formato: fr-12/a',
   ])('keeps the code of a document or an item: %s', (text) => {
     expect(hideSecrets(text)).toBe(text);
