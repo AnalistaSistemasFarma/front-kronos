@@ -2,12 +2,13 @@ import rules from './personal-data-rules.json';
 
 /**
  * Personal data never travels between agents: pay, payroll, health, bank accounts, discipline, identity numbers and home addresses.
- * No permission, no general permission and no person can lift it. This filter reads the text, so it is the second barrier: the first
- * ones are the closed areas and the policy of the agent that answers.
+ * No permission, no general permission and no person can lift it.
+ *
+ * This is the second barrier. The first one is the filter of the runtime of the agents: it is wider, it also reads the records before the
+ * agent writes, and it can refuse a text that this one allows. Only two files are the same in both places, byte by byte:
+ * personal-data-rules.json and __tests__/personal-data-phrases.json. Change them together. The code of the two filters is different.
  *
  * It looks for the direct link between a term ("comision") and a person. In doubt it refuses.
- * The runtime of the agents has the same filter: change both. The words and the patterns are in personal-data-rules.json, and the
- * phrases of the tests in __tests__/personal-data-phrases.json. The runtime has the same two files, byte by byte.
  */
 
 const pattern = (source: string, flags = '') => new RegExp(source, flags); // eslint-disable-line security/detect-non-literal-regexp -- the source is a file of this repository
@@ -280,6 +281,96 @@ function exceptPersonal(text: Reading, rule: (typeof UNLESS)[number]): boolean {
   });
 }
 
+const TITLE = String.raw`(?:(?:el|la|un|una) )?(?:(?:sr|sra|srta|dr|dra)\.? |(?:senor|senora|senorita|doctor|doctora|empleado|empleada|trabajador|trabajadora|funcionario|funcionaria|colaborador|colaboradora|paciente) )?`;
+const PATIENT = every(String.raw`\b(?:pacientes?|pte|pcte)\b[\s:.,(\-–|"*_]{0,4}${TITLE}`);
+/** Customer service is also the name of an area, and a person of the area can approve a purchase. */
+const PATIENT_AREA = 'atencion al ';
+const APPROVED = pattern('^ aprobo (?:la compra|el pedido|el descuento|el precio|el cupo)\\b');
+const HARASSED = every(`\\bacoso (?:laboral |sexual )?(?:en contra de|por parte de|contra|hacia|por|del|de|al|a) ${TITLE}`);
+const DISMISSED = every(`\\bterminacion (?:unilateral )?(?:del|de) contrato (?:laboral |de trabajo )?(?:del|de|con|al|a) ${TITLE}`);
+/** With an amount near the person. */
+const AGREED = every(`\\b(?:contratos? (?:laboral |de trabajo |de prestacion de servicios )?|prestamos? )(?:del|de|con|para|al|a) ${TITLE}`);
+
+/** A number just after a person. */
+const LOOSE_NUMBER = every(String.raw`([ ,(:\-–|]{1,4})(?:identificad[oa] con (?:el )?(?:numero |no\.? )?)?(\d{1,3}(?:[.,']\d{3}){2,3}|\d{7,10})(?![\d%]| ?(?:%|pesos|cop\b|unidades))`);
+/** The number is of the document that comes just before the person: "factura de Luis Gomez 71345678". */
+const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|solicitud|remision|entrega|cotizacion|oferta|ticket|caso|radicado|guia|contrato)(?: de (?:compra|venta|entrega|servicio))?(?: (?:del|de|al|a|para|cliente|proveedor)){0,3} $`);
+
+const AMOUNT_CELL = pattern(String.raw`^(?:\$|cop)? ?(?:\d{1,3}(?:[.,']\d{3})+(?:[.,]\d{1,2})?|\d{6,9})(?: cop)?$`, 'i');
+const PATIENT_COLUMN = pattern('\\bpacientes?\\b', 'i');
+/** With one of these columns the amounts are of the business. */
+const BUSINESS_COLUMN = pattern('^(?:vendedor|cliente|proveedor|comprador)', 'i');
+const ROW_NUMBER = /^\d{1,3}$/;
+
+/** The words of the name that starts exactly here. Without a known first name, two capitalized words are enough for a patient. */
+function nameAt(text: Reading, position: number, patient = false): number[] {
+  const first = text.at(position);
+  if (text.words[first]?.start !== position) return [];
+  const kind = text.kinds[first];
+  if (kind !== 'name' && !(patient && kind !== 'company')) return [];
+  let end = first;
+  while (end < first + 8 && text.words[end]?.capital && text.kinds[end] === kind && (end === first || text.words[end].start === text.words[end - 1].end + 1)) end += 1;
+  if (kind === 'name') return Array.from({ length: Math.max(end - first, 1) }, (_, n) => first + n);
+  return end - first > 1 ? Array.from({ length: end - first }, (_, n) => first + n) : [];
+}
+
+function namesPatient(text: Reading): boolean {
+  return text.find(PATIENT).some((m) => {
+    const name = nameAt(text, endOf(m), !m[0].startsWith('pacientes'));
+    if (name.length === 0) return false;
+    const area = text.folded.endsWith(PATIENT_AREA, m.index);
+    const { end } = text.words[name[name.length - 1]];
+    return !(area && APPROVED.test(text.folded.slice(end, end + 40)));
+  });
+}
+
+function agreedWithPerson(text: Reading, m: Found): boolean {
+  const from = endOf(m);
+  return nameAt(text, from).length > 0 && AMOUNT.test(text.folded.slice(from, from + 90).split(/[;|]|\. /)[0]);
+}
+
+/** "Pedro Quintero 1020456789". */
+function numberOfPerson(text: Reading, m: Found): boolean {
+  let i = text.at(m.index) - 1;
+  const [, gap, number] = m;
+  if (i < 0 || !text.name(i) || text.words[i].end !== m.index || !ofAPerson(number) || number.endsWith('000')) return false;
+  // After these signs a short number with separators is an amount.
+  if (/[:|–-]/.test(gap) && number.replace(/\D/g, '').length < 10 && (gap.includes('|') || /\D/.test(number))) return false;
+  while (i > 0 && text.name(i - 1) && text.words[i].start === text.words[i - 1].end + 1) i -= 1;
+  const { start } = text.words[i];
+  return !DOCUMENT_OF.test(text.folded.slice(Math.max(start - 60, 0), start));
+}
+
+function isOnlyName(cell: string): boolean {
+  if (cell.length > 80 || /\d/.test(cell)) return false;
+  const { words, kinds } = new Reading(cell);
+  return kinds.includes('name') && words.every((w, i) => kinds[i] === 'name' || JOINS.has(w.plain) || ARTICLES.has(w.plain));
+}
+
+/** A table with a column of patients, or with rows that have only a person and an amount. */
+function tableOfPeople(raw: string): boolean {
+  let header: string[] | null = null;
+  let patients = -1;
+  for (const line of raw.normalize('NFKC').split(/\r?\n/)) {
+    if (!/[|\t]/.test(line)) {
+      header = null;
+      continue;
+    }
+    const cells = line.split(line.includes('|') ? '|' : '\t').map((c) => c.replace(/[*_]/g, '').trim());
+    if (header === null) {
+      header = cells;
+      patients = cells.findIndex((c) => PATIENT_COLUMN.test(c));
+    } else if (patients >= 0 && isOnlyName(cells[patients] ?? '')) {
+      return true;
+    }
+    const filled = cells.flatMap((cell, column) => (cell && !ROW_NUMBER.test(cell) ? [{ cell, column }] : []));
+    if (filled.length !== 2 || !filled.some((c) => AMOUNT_CELL.test(c.cell))) continue;
+    const person = filled.find((c) => isOnlyName(c.cell));
+    if (person && !BUSINESS_COLUMN.test(header[person.column] ?? '')) return true;
+  }
+  return false;
+}
+
 export function hasPersonalData(raw: string): boolean {
   const text = new Reading(raw);
   const { folded } = text;
@@ -294,6 +385,11 @@ export function hasPersonalData(raw: string): boolean {
     text.find(RECEIVES).some((m) => personDoes(text, m, false)) ||
     text.find(PAYS).some((m) => isPaid(text, m)) ||
     text.find(LIVES).some((m) => ADDRESS.test(folded.slice(endOf(m), endOf(m) + 40)) || text.before(m.index).some((i) => text.name(i))) ||
-    text.find(LINKED).some((m) => isLinked(text, m))
+    text.find(LINKED).some((m) => isLinked(text, m)) ||
+    namesPatient(text) ||
+    [HARASSED, DISMISSED].some((p) => text.find(p).some((m) => nameAt(text, endOf(m)).length > 0)) ||
+    text.find(AGREED).some((m) => agreedWithPerson(text, m)) ||
+    text.find(LOOSE_NUMBER).some((m) => numberOfPerson(text, m)) ||
+    tableOfPeople(raw)
   );
 }

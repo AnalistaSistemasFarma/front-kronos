@@ -197,7 +197,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
           />
         ),
       }
-    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} openByDefault={data.openByDefault} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
+    : exchange && { key: exchangeKey(exchange), title: exchangeTitle(exchange), body: <ExchangeDetail key={exchangeKey(exchange)} exchange={exchange} canRead={data.canReadTexts} timeoutSeconds={data.timeoutSeconds} permissions={data.permissions} openByDefault={data.openByDefault} chosen={toRead === exchangeKey(exchange)} onChosen={choiceUsed} /> };
 
   return (
     <div className={css.view} data-testid='talks-view'>
