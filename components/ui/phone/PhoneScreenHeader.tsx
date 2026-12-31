@@ -14,6 +14,7 @@ import css from './phoneScreen.module.css';
 export default function PhoneScreenHeader({
   title,
   titleTestId,
+  tabs,
   search = '',
   onSearch,
   searchPlaceholder,
@@ -27,6 +28,8 @@ export default function PhoneScreenHeader({
 }: {
   title: string;
   titleTestId?: string;
+  /** Tabs of the screen: under the title on a phone, beside the search on a computer. */
+  tabs?: ReactNode;
   /** Without `onSearch` there is no search field. */
   search?: string;
   onSearch?: (value: string) => void;
@@ -47,6 +50,19 @@ export default function PhoneScreenHeader({
   useWindowEvent('keydown', (event) => {
     if (event.key === 'Escape') setOpened(false);
   });
+
+  const field = onSearch && (
+    <TextInput
+      type='search'
+      classNames={{ input: css.search }}
+      placeholder={searchPlaceholder}
+      leftSection={<IconSearch size={20} aria-hidden />}
+      leftSectionWidth={44}
+      value={search}
+      onChange={(e) => onSearch(e.currentTarget.value)}
+      aria-label={searchLabel}
+    />
+  );
 
   return (
     <div className={css.header}>
@@ -93,16 +109,7 @@ export default function PhoneScreenHeader({
           )}
         </div>
       </div>
-      {onSearch && <TextInput
-        type='search'
-        classNames={{ input: css.search }}
-        placeholder={searchPlaceholder}
-        leftSection={<IconSearch size={20} aria-hidden />}
-        leftSectionWidth={44}
-        value={search}
-        onChange={(e) => onSearch(e.currentTarget.value)}
-        aria-label={searchLabel}
-      />}
+      {tabs ? <div className={css.bar}>{tabs}{field}</div> : field}
       {activeFilters > 0 && (
         <div className={css.filterLine} data-testid={`${testId}-active-filters`}>
           <span>{activeFilters === 1 ? '1 filtro activo' : `${activeFilters} filtros activos`}</span>

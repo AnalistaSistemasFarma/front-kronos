@@ -5,6 +5,7 @@ const m = vi.hoisted(() => ({
   agent: vi.fn(), person: vi.fn(), access: vi.fn(), user: vi.fn(), admin: vi.fn(), create: vi.fn(), claim: vi.fn(), presence: vi.fn(), finish: vi.fn(), ack: vi.fn(), result: vi.fn(), late: vi.fn(), current: vi.fn(), told: vi.fn(),
   cards: vi.fn(), decide: vi.fn(), save: vi.fn(), texts: vi.fn(), agents: vi.fn(),
   written: vi.fn(), createReport: vi.fn(), readReports: vi.fn(), listeners: vi.fn(), untold: vi.fn(), reportsTold: vi.fn(), reportText: vi.fn(),
+  org: vi.fn(), saveOrg: vi.fn(),
   installed: vi.fn(), tell: vi.fn(), notices: vi.fn(), known: vi.fn(), seen: vi.fn(), sent: vi.fn(),
 }));
 const PERMISSIONS = [{ to: null, allTopics: true }];
@@ -17,6 +18,7 @@ vi.mock('../report-store', () => ({
   listReports: async () => [{ id: 9, topic: 'other', status: 'received' }],
 }));
 vi.mock('../notices', () => ({ noticesInstalled: m.installed, tellReaders: m.tell, noticesOf: m.notices, noticeIds: m.known, markSeen: m.seen, sentReports: m.sent }));
+vi.mock('../org-store', () => ({ readOrg: m.org, saveOrg: m.saveOrg }));
 vi.mock('../../agent-controls/access', () => ({ getAgentControlsAccess: m.admin }));
 vi.mock('../../chat/http', async () => {
   const { NextResponse } = await import('next/server');
@@ -60,6 +62,7 @@ beforeEach(() => {
   vi.stubEnv('AGENT_TALKS_PROTECTED', 'boss');
   vi.stubEnv('AGENT_TALKS_PEOPLE', 'u1');
   vi.stubEnv('AGENT_TALKS_TEXT_READERS', '');
+  vi.stubEnv('AGENT_TALKS_EDITORS', 'admin1,admin2');
   vi.stubEnv('AGENT_TALKS_REPORTS', 'boss:u1');
   vi.stubEnv('AGENT_TALKS_REPORT_READERS', 'boss:u1');
   vi.stubEnv('AGENT_COMPANIES', 'RYAN,FARMA');
@@ -148,7 +151,7 @@ describe('claim, ack and answer', () => {
     m.claim.mockResolvedValue(found);
     m.access.mockResolvedValue({ canUseChat: true, agents: [{ idAgent: 2 }], retiredAgents: [], companies: COMPANIES });
     expect((await (await claim(request({}))).json()).question).toBeNull();
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' }, expect.anything());
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', { refused: 'person' });
   });
   it('never gives a question to a protected agent', async () => {
     m.agent.mockResolvedValue({ idAgent: 3, code: 'Boss', scope: 'channel' });
@@ -167,7 +170,7 @@ describe('claim, ack and answer', () => {
     ['an answer', { answer: 'Three orders.' }, { answer: 'Three orders.' }],
   ])('records %s', async (_name, body, outcome) => {
     await answer(request({ id: 7, token: 't', ...body }));
-    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome, expect.anything());
+    expect(m.finish).toHaveBeenCalledWith(2, 7, 't', outcome);
   });
 });
 
@@ -226,11 +229,43 @@ describe('administration', () => {
     expect(m.texts).toHaveBeenCalledWith(1, 'admin@example.com');
   });
   it('asks for a confirmation before it changes a permission', async () => {
-    const body = { action: 'permission', from: 'asker', to: 'other', topics: [], maxPerDay: 5, blocked: true };
+    const body = { action: 'permission', from: 'asker', to: 'other', topics: [], maxPerDay: 5, blocked: true, before: { blocked: false } };
     expect((await manage(request(body))).status).toBe(409);
     expect(m.save).not.toHaveBeenCalled();
+    const done = await manage(request({ ...body, confirmed: true }));
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ ok: true, saved: { from: 'asker', to: 'other', blocked: true } });
+    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ blocked: true }), { blocked: false }, 'admin@example.com');
+  });
+  it.each(['permission', 'org-save'])('only the editors change something: %s', async (action) => {
+    for (const editors of ['', 'admin2', 'admin1,admin2,admin3']) {
+      vi.stubEnv('AGENT_TALKS_EDITORS', editors);
+      expect((await manage(request({ action, from: 'asker', to: 'other', topics: [], maxPerDay: 5, blocked: true, confirmed: true }))).status).toBe(403);
+      expect((await (await audit(request())).json()).canEdit).toBe(false);
+    }
+    expect(m.save).not.toHaveBeenCalled();
+    expect(m.saveOrg).not.toHaveBeenCalled();
+  });
+  it('an editor that is no longer an administrator changes nothing', async () => {
+    m.admin.mockResolvedValue({ canManage: false });
+    expect((await manage(request({ action: 'org-save', confirmed: true }))).status).toBe(403);
+    expect(m.saveOrg).not.toHaveBeenCalled();
+  });
+  it('reads the organization chart and says who can change it', async () => {
+    m.org.mockResolvedValue({ agents: [], version: 'v' });
+    expect(await (await audit(request(undefined, '?org=1'))).json()).toEqual({ agents: [], version: 'v', canEdit: true });
+    vi.stubEnv('AGENT_TALKS_EDITORS', '');
+    expect((await (await audit(request(undefined, '?org=1'))).json()).canEdit).toBe(false);
+  });
+  it('saves the chart only with a confirmation, and says when another person saved first', async () => {
+    const { TalkError } = await import('../store');
+    const body = { action: 'org-save', bosses: [], lines: [], version: 'v' };
+    expect(await (await manage(request(body))).json()).toMatchObject({ needsConfirmation: true });
+    expect(m.saveOrg).not.toHaveBeenCalled();
     expect((await manage(request({ ...body, confirmed: true }))).status).toBe(200);
-    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ blocked: true }), 'admin@example.com');
+    expect(m.saveOrg).toHaveBeenCalledWith(expect.objectContaining({ version: 'v' }), expect.anything(), expect.any(Array), 'admin@example.com');
+    m.saveOrg.mockRejectedValueOnce(new TalkError('x', 409));
+    expect((await manage(request({ ...body, confirmed: true }))).status).toBe(409);
   });
 });
 

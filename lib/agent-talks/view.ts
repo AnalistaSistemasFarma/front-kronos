@@ -2,12 +2,12 @@ import type { TopicGrant } from './rules';
 
 /** What the administration screen shows and sends. No React and no node modules: the browser loads this file. */
 
-export interface TalkAgent { code: string; name: string; avatarUrl: string | null; avatarVersion: number | null; canReceive: boolean; canHoldGeneral: boolean }
+export interface TalkAgent { code: string; name: string; avatarUrl: string | null; avatarVersion: number | null; canReceive: boolean }
 /** `explicit`: only the permission of one pair opens it. "All topics" and a card do not. */
 export interface TalkTopic { id: string; label: string; byCompany: boolean; explicit?: boolean }
 export interface TalkPermission {
   from: string; fromName: string;
-  /** null: every agent. */
+  /** null: every agent. It only blocks. */
   to: string | null; toName: string | null;
   blocked: boolean; allTopics: boolean; topics: TopicGrant[]; maxPerDay: number; endsAt: string | null;
   changedBy: string; changedAt: string; lastUse: string | null; today: number;
@@ -16,7 +16,7 @@ interface ExchangeBase { id: number; from: string; fromName: string; to: string;
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
 export interface TalkReport extends ExchangeBase { urgent: boolean; told: number; toldAt: string | null; seenAt: string | null }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
-export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; timeoutSeconds: number }
+export interface TalksData { agents: TalkAgent[]; topics: TalkTopic[]; companies: string[]; permissions: TalkPermission[]; questions: TalkQuestion[]; reports: TalkReport[]; canReadTexts: boolean; canEdit: boolean; timeoutSeconds: number }
 
 export const PAGE = 50;
 export const DEFAULT_PER_DAY = 20;
@@ -70,21 +70,17 @@ export const expired = (p: TalkPermission, now: Date) => p.endsAt !== null && ne
 export const active = (p: TalkPermission, now: Date) => !p.blocked && !expired(p, now);
 
 export interface Note { text: string; tone?: 'late' | 'risk' }
-/** A live general permission of the same agent already lets every topic pass, so the pair adds only a daily limit. */
-export const covered = (p: TalkPermission, all: TalkPermission[], now: Date) => p.to !== null && all.some((g) => g.from === p.from && g.to === null && g.allTopics && active(g, now));
-
 /** The topics that "all topics" does not include and that this permission opens now. */
 export const explicitOf = (p: TalkPermission, catalog: TalkTopic[], now: Date): TalkTopic[] =>
-  p.to === null || p.endsAt === null || !active(p, now) ? [] : catalog.filter((t) => t.explicit && p.topics.some((g) => g.topic === t.id));
+  p.endsAt === null || !active(p, now) ? [] : catalog.filter((t) => t.explicit && p.topics.some((g) => g.topic === t.id));
 
-export function permissionNotes(p: TalkPermission, now: Date, underGeneral = false, catalog: TalkTopic[] = []): Note[] {
+export function permissionNotes(p: TalkPermission, now: Date, catalog: TalkTopic[] = []): Note[] {
   if (p.blocked) return [{ text: 'Bloqueado', tone: 'late' }];
-  if (underGeneral) return [{ text: `Todos los temas${explicitOf(p, catalog, now).map((t) => `, y ${t.label.toLowerCase()}`).join('')}. ${p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar'}` }];
   if (expired(p, now)) return [{ text: 'Vencido', tone: 'late' }];
   const use = p.lastUse ? `Último uso ${moment(p.lastUse, now)}` : 'Sin usar';
   const left = p.endsAt === null ? null : -daysAgo(p.endsAt, now);
   if (left !== null && left <= 7) return [{ text: left === 0 ? 'Vence hoy.' : left === 1 ? 'Vence mañana.' : `Vence en ${left} días.`, tone: 'risk' }];
-  const topics = p.allTopics ? 'Todos los temas.' : p.topics.length === 0 ? 'Ningún tema.' : p.topics.length === 1 ? '1 tema.' : `${p.topics.length} temas.`;
+  const topics = p.allTopics ? `Todos los temas${explicitOf(p, catalog, now).map((t) => `, y ${t.label.toLowerCase()}`).join('')}.` : p.topics.length === 0 ? 'Ningún tema.' : p.topics.length === 1 ? '1 tema.' : `${p.topics.length} temas.`;
   return [{ text: `${topics} ${use}` }];
 }
 
@@ -107,12 +103,7 @@ export function permissionGroups(data: TalksData, by: GroupBy, search: string, n
 }
 
 function countOf(rows: TalkPermission[], now: Date): string {
-  const general = rows.some((p) => p.to === null && active(p, now));
   const on = rows.filter((p) => active(p, now)).length;
-  if (general) {
-    const blocked = rows.filter((p) => p.to !== null && p.blocked).length;
-    return blocked === 0 ? '' : blocked === 1 ? '1 excepción' : `${blocked} excepciones`;
-  }
   return on === rows.length ? String(rows.length) : `${on} de ${rows.length} activos`;
 }
 
@@ -122,13 +113,9 @@ export function agentsWithout(data: TalksData, by: GroupBy, search: string): Tal
   return data.agents.filter((a) => !used.has(a.code) && matches(search, a.name));
 }
 
-/** An agent that everyone reaches through a general permission, or the reason why nobody can ask it. */
-export function withoutNote(data: TalksData, agent: TalkAgent, by: GroupBy, now: Date): string {
-  if (by === 'asks') return 'Agregar permiso';
-  if (!agent.canReceive) return 'Protegido. Nadie puede preguntarle';
-  const general = data.permissions.filter((p) => p.to === null && p.from !== agent.code && active(p, now));
-  return general.length ? `Solo responde a ${general.map((p) => p.fromName).join(', ')}` : 'Agregar permiso';
-}
+/** The step that opens a permission for this agent, or the reason why nobody can ask it. */
+export const withoutNote = (agent: TalkAgent, by: GroupBy, canEdit: boolean): string =>
+  by === 'answers' && !agent.canReceive ? 'Protegido. Nadie puede preguntarle' : canEdit ? 'Agregar permiso' : 'Sin permisos';
 
 const sameCompanies = (a: string[] | null, b: string[] | null) => a === b || (a !== null && b !== null && a.length === b.length && a.every((c) => b.includes(c)));
 
@@ -161,66 +148,67 @@ export type PermissionChange = Pick<TalkPermission, 'from' | 'to' | 'blocked' | 
 export const changeOf = (p: PermissionChange): PermissionChange => ({ from: p.from, to: p.to, blocked: p.blocked, allTopics: p.allTopics, topics: p.topics, maxPerDay: p.maxPerDay, endsAt: p.endsAt });
 
 /**
- * Unblocking needs a valid end. Null: the person must choose it in the form. Under a general permission there is nothing to choose.
+ * Null: the person must complete it in the form, because it ended or because nothing would be open.
  * Unblocking does not open again a topic that needs its own permission: the person turns it on.
  */
-export function flipped(p: TalkPermission, now: Date, underGeneral = false, catalog: TalkTopic[] = []): PermissionChange | null {
+export function flipped(p: TalkPermission, now: Date, catalog: TalkTopic[] = []): PermissionChange | null {
   if (active(p, now)) return { ...changeOf(p), blocked: true };
   const topics = p.topics.filter((g) => !catalog.some((t) => t.explicit && t.id === g.topic));
-  if (underGeneral) return { ...changeOf(p), topics, blocked: !p.blocked, endsAt: p.endsAt && !expired(p, now) ? p.endsAt : endOfDay(lastDate(now)) };
-  if (p.to !== null && (p.endsAt === null || expired(p, now))) return null;
+  // The block of every agent goes away and opens nothing: each pair keeps its own permission.
+  if (p.to === null) return { ...changeOf(p), blocked: false, allTopics: false, topics: [], endsAt: null };
+  if (expired(p, now) || (!p.allTopics && topics.length === 0)) return null;
   return { ...changeOf(p), topics, blocked: false };
 }
 
 // ── Form ───────────────────────────────────────────────────────────────────
 
 /** 'all', the code of a company, 'keep' (what each topic has today) or '' (not chosen). */
-export interface PermissionForm { from: string; to: string; topics: string[]; company: string; perDay: string; until: string }
+export interface PermissionForm { from: string; to: string; allTopics: boolean; topics: string[]; company: string; perDay: string; until: string }
 export type FormErrors = Partial<Record<keyof PermissionForm, string>>;
-export const EVERYONE = '*';
 
 export const dateField = (d: Date) => dayKey(d);
 export const lastDate = (now: Date) => dayKey(new Date(now.getTime() + 365 * DAY));
-const endOfDay = (date: string) => new Date(`${date}T23:59:59-05:00`).toISOString();
+export const endOfDay = (date: string) => new Date(`${date}T23:59:59-05:00`).toISOString();
 
 export function formOf(p: TalkPermission | null, catalog: TalkTopic[], now: Date, from = ''): PermissionForm {
-  if (!p) return { from, to: '', topics: [], company: '', perDay: String(DEFAULT_PER_DAY), until: dayKey(new Date(now.getTime() + 90 * DAY)) };
+  if (!p) return { from, to: '', allTopics: true, topics: [], company: '', perDay: String(DEFAULT_PER_DAY), until: '' };
   const shared = sharedCompanies(p.topics, catalog);
   const withCompany = p.topics.some((g) => catalog.find((t) => t.id === g.topic)?.byCompany);
   return {
-    from: p.from, to: p.to ?? EVERYONE, topics: p.topics.map((g) => g.topic), perDay: String(p.maxPerDay),
+    from: p.from, to: p.to ?? '', allTopics: p.allTopics, topics: p.topics.map((g) => g.topic), perDay: String(p.maxPerDay),
     company: !withCompany ? '' : shared === null ? 'all' : shared?.length === 1 ? shared[0] : 'keep',
-    until: p.endsAt && !expired(p, now) ? dayKey(new Date(p.endsAt)) : p.to === null ? '' : dayKey(new Date(now.getTime() + 90 * DAY)),
+    until: p.endsAt && !expired(p, now) ? dayKey(new Date(p.endsAt)) : '',
   };
 }
 
 export function readForm(form: PermissionForm, edited: TalkPermission | null, data: TalksData, now: Date): { change: PermissionChange } | { errors: FormErrors } {
   const errors: FormErrors = {};
-  const everyone = form.to === EVERYONE;
   if (!form.from) errors.from = 'Elija el agente que pregunta.';
   if (!form.to) errors.to = 'Elija el agente que responde.';
   else if (form.from === form.to) errors.to = 'Elija dos agentes distintos.';
-  else if (!edited && data.permissions.some((p) => p.from === form.from && (p.to ?? EVERYONE) === form.to)) errors.to = 'Ese permiso ya existe. Cámbielo en la lista.';
+  else if (!edited && data.permissions.some((p) => p.from === form.from && p.to === form.to)) errors.to = 'Ese permiso ya existe. Cámbielo en la lista.';
+  const topicOf = (id: string) => data.topics.find((t) => t.id === id);
+  // "All topics" already has the others; only the ones that need their own permission stay.
+  const chosen = form.allTopics ? form.topics.filter((id) => topicOf(id)?.explicit) : form.topics;
+  if (!form.allTopics && chosen.length === 0) errors.topics = 'Encienda al menos un tema.';
+  const shared = edited ? sharedCompanies(edited.topics, data.topics) : undefined;
   const topics: TopicGrant[] = [];
-  if (!everyone) {
-    if (form.topics.length === 0) errors.topics = 'Encienda al menos un tema.';
-    const shared = edited ? sharedCompanies(edited.topics, data.topics) : undefined;
-    for (const id of form.topics) {
-      if (!data.topics.find((t) => t.id === id)?.byCompany) topics.push({ topic: id, companies: null });
-      else if (form.company === 'all') topics.push({ topic: id, companies: null });
-      else if (form.company && form.company !== 'keep') topics.push({ topic: id, companies: [form.company] });
-      else {
-        const before = form.company === 'keep' ? edited?.topics.find((g) => g.topic === id)?.companies ?? shared : undefined;
-        if (before === undefined) errors.company = form.company === 'keep' ? 'Elija una empresa para los temas nuevos.' : 'Elija la empresa.';
-        else topics.push({ topic: id, companies: before });
-      }
+  for (const id of chosen) {
+    if (!topicOf(id)?.byCompany) topics.push({ topic: id, companies: null });
+    else if (form.company === 'all') topics.push({ topic: id, companies: null });
+    else if (form.company && form.company !== 'keep') topics.push({ topic: id, companies: [form.company] });
+    else {
+      const before = form.company === 'keep' ? edited?.topics.find((g) => g.topic === id)?.companies ?? shared : undefined;
+      if (before === undefined) errors.company = form.company === 'keep' ? 'Elija una empresa para los temas nuevos.' : 'Elija la empresa.';
+      else topics.push({ topic: id, companies: before });
     }
   }
   const perDay = Number(form.perDay);
   if (!Number.isInteger(perDay) || perDay < 1 || perDay > MAX_PER_DAY) errors.perDay = 'Escriba un número entre 1 y 1.000.';
-  if (form.until ? form.until < dayKey(now) || form.until > lastDate(now) : !everyone) errors.until = 'Elija la fecha en que vence. Máximo un año.';
+  const dated = chosen.map(topicOf).find((t) => t?.explicit);
+  if (form.until ? form.until < dayKey(now) || form.until > lastDate(now) : dated) errors.until = form.until ? 'Elija una fecha válida. Máximo un año.' : `${dated!.label} necesita una fecha. Máximo un año.`;
   if (Object.keys(errors).length) return { errors };
-  return { change: { from: form.from, to: everyone ? null : form.to, blocked: false, allTopics: everyone, topics, maxPerDay: perDay, endsAt: form.until ? endOfDay(form.until) : null } };
+  return { change: { from: form.from, to: form.to, blocked: false, allTopics: form.allTopics, topics, maxPerDay: perDay, endsAt: form.until ? endOfDay(form.until) : null } };
 }
 
 // ── Conversations ──────────────────────────────────────────────────────────

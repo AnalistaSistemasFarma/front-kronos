@@ -84,9 +84,8 @@ export function mayAsk(permissions: Permission[], idTo: number, now: Date): bool
   return !own.some((p) => p.blocked) && own.some((p) => live(p, now) && (p.allTopics || p.topics.length > 0));
 }
 
-/** A general permission counts only for the agents of the setting. A general block always counts. */
-export const generalFor = (general: Permission | null, from: string, allowed: string[]): Permission | null =>
-  general === null || general.blocked || allowed.includes(from.toLowerCase()) ? general : null;
+/** A row for every agent can only close: it stops all the questions of its agent. Only the line between two agents opens a question. */
+export const generalFor = (general: Permission | null): Permission | null => (general?.blocked ? general : null);
 
 export interface DayLimit {
   perDay: number;
@@ -163,7 +162,7 @@ export interface PermissionInput extends Omit<Permission, 'idTo'> {
   to: string | null;
 }
 
-export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], general: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
+export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
   const from = agents.find((a) => a === body.from);
   const to = body.to === null ? null : agents.find((a) => a === body.to);
   if (!from) return { error: 'Escoja el agente que pregunta.' };
@@ -172,9 +171,8 @@ export function validatePermission(body: Record<string, unknown>, agents: string
   if (to !== null && guarded.includes(to.toLowerCase())) return { error: 'Ese agente no recibe preguntas de otros agentes.' };
   const blocked = body.blocked === true;
   const allTopics = body.allTopics === true;
-  if (to === null && !blocked && !general.includes(from.toLowerCase())) return { error: 'Ese agente no puede tener un permiso para todos los agentes.' };
-  // One pair must name its topics. "All topics" is only for the general permission.
-  if (allTopics && to !== null) return { error: 'Escoja los temas permitidos.' };
+  // The row of every agent only closes. Without the block it stays empty and opens nothing.
+  if (to === null && !blocked && (allTopics || (Array.isArray(body.topics) && body.topics.length > 0))) return { error: 'Escoja un agente. No hay permisos para todos los agentes a la vez.' };
   const topics: TopicGrant[] = [];
   for (const raw of Array.isArray(body.topics) ? (body.topics as unknown[]) : []) {
     const grant = (raw ?? {}) as Record<string, unknown>;
@@ -189,6 +187,21 @@ export function validatePermission(body: Record<string, unknown>, agents: string
   if (!Number.isInteger(maxPerDay) || maxPerDay < 1 || maxPerDay > MAX_PER_DAY) return { error: `El límite diario va de 1 a ${MAX_PER_DAY}.` };
   const end = body.endsAt ? new Date(String(body.endsAt)) : null;
   if (end && !(end > now && end.getTime() - now.getTime() <= MAX_DAYS * 86_400_000)) return { error: 'La fecha de vencimiento no es válida.' };
-  if (!end && to !== null && !blocked) return { error: 'Falta la fecha de vencimiento.' };
-  return { value: { from, to, blocked, allTopics, topics: allTopics ? [] : topics, maxPerDay, endsAt: end?.toISOString() ?? null } };
+  // "All topics" does not include an explicit topic, so its own grant stays, and that grant always has an end.
+  const kept = allTopics ? topics.filter((g) => isExplicit(g.topic)) : topics;
+  if (!end && !blocked && kept.some((g) => isExplicit(g.topic))) return { error: 'Falta la fecha de vencimiento.' };
+  return { value: { from, to, blocked, allTopics, topics: kept, maxPerDay, endsAt: end?.toISOString() ?? null } };
+}
+
+type Rules = Omit<Permission, 'idTo'> & { to?: string | null };
+const rulesKey = (p: Rules, general: boolean) => (general && !p.blocked ? null : JSON.stringify([p.blocked, p.allTopics, p.topics?.map?.((g) => [g?.topic, g?.companies]), p.maxPerDay, p.endsAt]));
+
+/**
+ * Whether the stored permission is still the one that the person had on the screen. null: there was no permission. The row of every agent
+ * without a block opens nothing, so it counts as no permission. A request that does not say what the person saw never matches.
+ */
+export function isSamePermission(stored: Permission | null, seen: unknown): boolean {
+  if (seen === undefined || (seen !== null && typeof seen !== 'object')) return false;
+  const before = seen as Rules | null;
+  return (stored && rulesKey(stored, stored.idTo === null)) === (before && rulesKey(before, before.to === null));
 }

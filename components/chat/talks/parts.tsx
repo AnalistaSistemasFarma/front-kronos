@@ -4,11 +4,12 @@ import type { ReactNode } from 'react';
 import { Modal, UnstyledButton } from '@mantine/core';
 import { IconUsers } from '@tabler/icons-react';
 import PhoneSheet from '../../ui/phone/PhoneSheet';
+import { companyLogoSrc } from '../../ui/CompanyLogo';
 import AgentAvatar from '../AgentAvatar';
 import type { Note, TalkAgent } from '../../../lib/agent-talks/view';
 import css from './talks.module.css';
 
-export function Face({ agent, code, name }: { agent?: TalkAgent; code: string | null; name: string }) {
+export function Face({ agent, code, name, size = 44 }: { agent?: Pick<TalkAgent, 'avatarUrl' | 'avatarVersion'>; code: string | null; name: string; size?: number }) {
   if (code === null) {
     return (
       <span className={css.everyone}>
@@ -16,7 +17,18 @@ export function Face({ agent, code, name }: { agent?: TalkAgent; code: string | 
       </span>
     );
   }
-  return <AgentAvatar code={code} displayName={name} avatarUrl={agent?.avatarUrl ?? null} avatarVersion={agent?.avatarVersion ?? null} size={44} showStatus={false} withTooltip={false} />;
+  return <AgentAvatar code={code} displayName={name} avatarUrl={agent?.avatarUrl ?? null} avatarVersion={agent?.avatarVersion ?? null} size={size} showStatus={false} withTooltip={false} />;
+}
+
+/** A square logo with text and wide margins is not readable at this size: here goes its symbol, cut from the same file. */
+const SYMBOLS: Record<string, string> = { '/landing/empresas/meditrack.png': '/landing/empresas/meditrack-icon.png' };
+
+/** The logo of a company on a light plate, so it reads the same in the two themes. The name always goes next to it as text. */
+export function CompanyMark({ name }: { name: string | undefined }) {
+  const logo = companyLogoSrc(name);
+  const src = logo && (SYMBOLS[logo] ?? logo);
+  // eslint-disable-next-line @next/next/no-img-element -- small static logos
+  return src ? <img className={css.mark} src={src} alt='' draggable={false} /> : null;
 }
 
 export function Notes({ notes }: { notes: Note[] }) {
