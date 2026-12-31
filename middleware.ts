@@ -5,9 +5,10 @@ import { BRAND_HEADER, isBrandPath } from './lib/brand/paths';
 import { isInternalApiPath, isSupplierProtectedPath, SUPPLIER_ROLE } from './lib/proveedor/isolation';
 import { isRetiredApiPath } from './lib/security/retiredRoutes';
 import { PASSWORD_CHANGE_PAGE, accountSecurityGate } from './lib/auth/account-security/middleware-gate';
+import { AGENT_APP_PREFIX } from './lib/agent-app/paths';
 import { AGENT_AUDIT_STEP_UP_COOKIE, agentAuditApiGate } from './lib/agent-audit/step-up-gate';
 
-const INTERNAL_PAGES = ['/home', '/dashboard', '/process', '/profile'];
+const INTERNAL_PAGES = ['/home', '/dashboard', '/process', '/profile', AGENT_APP_PREFIX];
 
 function isInternalPage(pathname: string): boolean {
   return INTERNAL_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -173,6 +174,7 @@ export const config = {
     '/profile',
     '/proveedor/portal',
     '/proveedor/portal/:path*',
+    '/a/:path*',
     '/api/:path*',
   ],
 };
