@@ -44,9 +44,7 @@ const END = /[;?!¿¡]|\.(?= |$)/;
 
 /** Lower case without accents. The length does not change, so the positions agree. */
 const fold = (text: string) => Array.from({ length: text.length }, (_, i) => text[i].normalize('NFD')[0].toLowerCase()[0]).join('');
-/** The lines are joined later, so the line with the person of this area keeps its limits. */
-const SAFETY_LINE = /^[^\n]*seguridad del paciente[ *_]*:[^\n]*$/gim;
-const clean = (raw: string) => raw.normalize('NFKC').replace(/[\p{M}\p{Cf}]/gu, '').replace(SAFETY_LINE, '. $& .').replace(/\s+/g, ' ').replace(SPACED, (m) => m.replace(/[ .\-_]/g, '')).replace(INITIAL, '');
+const clean = (raw: string) => raw.normalize('NFKC').replace(/[\p{M}\p{Cf}]/gu, '').replace(/\s+/g, ' ').replace(SPACED, (m) => m.replace(/[ .\-_]/g, '')).replace(INITIAL, '');
 
 /** What a word is: a company, the name of a person, or one unknown capitalized word after "de" or "a". */
 type Kind = 'company' | 'name' | 'one' | '';
@@ -54,6 +52,7 @@ interface Word { plain: string; start: number; end: number; capital: boolean; se
 type Found = RegExpMatchArray & { index: number };
 
 class Reading {
+  readonly raw: string;
   readonly original: string;
   readonly folded: string;
   readonly words: Word[] = [];
@@ -61,6 +60,7 @@ class Reading {
   private readonly shouts: boolean;
 
   constructor(raw: string) {
+    this.raw = raw;
     this.original = clean(raw);
     this.folded = fold(this.original);
     this.shouts = this.original === this.original.toUpperCase();
@@ -288,7 +288,18 @@ const PATIENT = every(String.raw`\b(?:pacientes?|pte|pcte)\b[\s:.,(\-–|"*_]{0,
 /** Customer service is also the name of an area, and a person of the area can approve a purchase. */
 const PATIENT_AREA = 'atencion al ';
 /** "Lider de seguridad del paciente: Juan Perez" gives the person of the area. */
-const PATIENT_SAFETY = pattern('(?:^|[\\n.;|])[ *_-]*(?:(?:el|la) )?(?:lider|responsable|coordinador|coordinadora|jefe|jefa|referente) (?:de |del )?(?:la )?seguridad del $');
+const PATIENT_SAFETY = pattern('(?:lider|responsable|coordinador|coordinadora|jefe|jefa|referente) (?:de |del )?(?:la )?seguridad del $');
+/** The lines and cells that have only the area and its person, as `Reading` reads them. A line that goes on in the next one does not count. */
+function safetyLines(raw: string): Set<string> {
+  const lines = raw.split(/[\n\r\u2028\u2029]+/).filter((line) => line.trim());
+  return new Set(
+    lines.flatMap((line, n) =>
+      line.length > 300 || /^\s*\p{Ll}/u.test(lines[n + 1] ?? '')
+        ? []
+        : line.split('|').map((cell) => fold(clean(cell)).replace(/^[ *_-]+/, '').replace(/[ *_.]+$/, '').replace(/^(?:el|la) /, '')),
+    ),
+  );
+}
 /** The person goes first: "Juan Perez, paciente de oncologia", "Juan Perez es paciente de Bayer". */
 const IS_PATIENT = every(String.raw`(?:, ?| es (?:un |una )?| \()paciente\b`);
 const APPROVED = pattern('^ aprobo (?:la compra|el pedido|el descuento|el precio|el cupo)\\b');
@@ -312,7 +323,7 @@ const WORK_COLUMN = pattern(
   '^(?:(?:nombres? (?:del? )?|top )(?:vendedor|cliente|proveedor|comprador)|responsable|solicitante|solicit[oó]|asesor|ejecutiv|representante|aprobad|aprob[oó]|cread|tercero|raz[oó]n social|empleado de ventas|socio de negocio)',
   'i',
 );
-const PRIVATE_COLUMN = pattern('pr[eé]stamo|anticipo|vacacion|b[aá]sico|pago|neto|salari|sueldo|bono|comisi[oó]n|devengad|deduc|n[oó]mina|embargo|documento|identi|c[eé]dula|cuenta|celular|tel[eé]fono|libranza|indemniza|incentivo|auxilio|descuento|deuda|retenci[oó]n|rodamiento|asignaci[oó]n|mensual|^(?:id|doc)\\b|^$|^n(?:[uú]mero|ro|o)?[.°º]?$|^c\\.? ?c\\.?$', 'i');
+const PRIVATE_COLUMN = pattern('pr[eé]stamo|anticipo|vacacion|b[aá]sico|pago|neto|salari|sueldo|bono|comisi[oó]n|devengad|deduc|n[oó]mina|embargo|documento|identi|c[eé]dula|cuenta|celular|tel[eé]fono|libranza|indemniza|incentivo|auxilio|descuento|deuda|retenci[oó]n|rodamiento|asignaci[oó]n|(?<!(?:venta|facturaci[oó]n|compra|consumo)s? )mensual|^(?:id|doc)\\b|^$|^n(?:[uú]mero|ro|o)?[.°º]?$|^c\\.? ?c\\.?$', 'i');
 const STAFF_COLUMN = pattern('^(?:nombres?|emplead|trabajador|colaborador|funcionari|persona|beneficiari|titular|integrante|auxiliar|operari)', 'i');
 /** The number of the row is the number of a document. */
 const DOCUMENT_COLUMN = pattern('^(?:n(?:[uú]mero|ro|o)?[.°º]? (?:de )?)?(?:la )?(?:orden|oc|op|pedido|factura|nota cr[eé]dito|solicitud|caso|ticket|remisi[oó]n|entrega|cotizaci[oó]n|oferta|radicado|gu[ií]a)\\b', 'i');
@@ -333,12 +344,14 @@ function nameAt(text: Reading, position: number, patient = false): number[] {
 }
 
 function namesPatient(text: Reading): boolean {
+  let alone: Set<string> | null = null;
   return text.find(PATIENT).some((m) => {
     const name = nameAt(text, endOf(m), !m[0].startsWith('pacientes'));
     if (name.length === 0) return false;
     const area = text.folded.endsWith(PATIENT_AREA, m.index);
     const { end } = text.words[name[name.length - 1]];
-    if (m[0].includes(':') && PATIENT_SAFETY.test(text.folded.slice(Math.max(m.index - 60, 0), m.index)) && /^[ *_]*(?:$|[\n.;|])/.test(text.folded.slice(end))) return false;
+    const role = m[0].includes(':') ? PATIENT_SAFETY.exec(text.folded.slice(Math.max(m.index - 60, 0), m.index)) : null;
+    if (role && (alone ??= safetyLines(text.raw)).has(text.folded.slice(m.index - role[0].length, end))) return false;
     return !(area && APPROVED.test(text.folded.slice(end, end + 40)));
   }) || text.find(IS_PATIENT).some((m) => {
     const last = text.at(m.index) - 1;
@@ -360,7 +373,7 @@ function numberOfPerson(text: Reading, m: Found): boolean {
   if (/[:|–-]/.test(gap) && number.replace(/\D/g, '').length < 10 && (gap.includes('|') || /\D/.test(number))) return false;
   while (i > 0 && text.name(i - 1) && text.words[i].start === text.words[i - 1].end + 1) i -= 1;
   const { start } = text.words[i];
-  return !DOCUMENT_OF.test(text.folded.slice(Math.max(start - 60, 0), start));
+  return m[0].includes('identificad') || !DOCUMENT_OF.test(text.folded.slice(Math.max(start - 60, 0), start));
 }
 
 function isOnlyName(cell: string): boolean {
@@ -388,7 +401,7 @@ function tableOfPeople(raw: string): boolean {
     const named = cells.findIndex((cell) => isOnlyName(cell));
     if (named < 0) continue;
     const title = header[named] ?? '';
-    const isPrivate = header.some((c, column) => column !== named && cells[column] && PRIVATE_COLUMN.test(c));
+    const isPrivate = header.some((c, column) => column !== named && cells[column] && !ROW_NUMBER.test(cells[column]) && PRIVATE_COLUMN.test(c));
     if (BUSINESS_COLUMN.test(title) || (WORK_COLUMN.test(title) && !isPrivate)) continue;
     if (!isPrivate && !STAFF_COLUMN.test(title) && cells.some((cell, column) => /\d/.test(cell) && DOCUMENT_COLUMN.test(header![column] ?? ''))) continue;
     if (cells.some((cell, column) => cell && NUMBER_CELL.test(cell) && ofAPerson(cell) && NUMBER_COLUMN.test(header![column] ?? ''))) return true;
