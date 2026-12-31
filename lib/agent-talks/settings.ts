@@ -42,7 +42,6 @@ export interface TalkSettings {
   /** Agent codes that can hold a permission for every agent. */
   generalAgents: string[];
   textDays: number;
-  cardHours: number;
   timeoutSeconds: number;
   /** Questions for one message of a person when the agent asks with a permission for every agent. */
   generalPerMessage: number;
@@ -83,7 +82,6 @@ export function talkSettings(env: Record<string, string | undefined> = process.e
     readers: readers.length > MAX_READERS ? [] : readers,
     generalAgents: list(env.AGENT_TALKS_GENERAL).map((code) => code.toLowerCase()),
     textDays: whole(env.AGENT_TALKS_TEXT_DAYS, 90, 1, 90),
-    cardHours: whole(env.AGENT_TALKS_CARD_HOURS, 24, 1, 24),
     timeoutSeconds: whole(env.AGENT_TALKS_TIMEOUT_SECONDS, 180, 30, 240),
     generalPerMessage: whole(env.AGENT_TALKS_GENERAL_PER_MESSAGE, 10, 3, 20),
     reports: peopleByAgent(env.AGENT_TALKS_REPORTS),

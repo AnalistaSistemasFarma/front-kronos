@@ -1,14 +1,24 @@
 import { sql, withMssqlPool } from '../mssqlPool';
+import { ORION_SIGNATURE_FIELD_TYPE } from '../orion/fieldType';
+import { orionInternalTaskSql } from '../orion/internalTasks';
 
 /**
  * May the screen throw emojis for this close or authorization? (2026-12-30) Nothing of the SGC is celebrated, also
  * when it is closed from a general page. The mark is `process_category.sgc_templates_only`, never the visible name.
+ * Signatures are not celebrated either: `has_signature` is 1 when the process has a digital signature field in use or
+ * when the request has a task of the signature service.
  */
-export type ProcessMark = { sgc_templates_only?: boolean | number | null };
+export type ProcessMark = { sgc_templates_only?: boolean | number | null; has_signature?: number | null };
 
-/** Only an exact «no» on every linked process counts: a missing process, mark or column means no celebration. */
+/** Only an exact «no» to both on every linked process counts: a missing process, mark or column means no celebration. */
 export function mayCelebrate(marks: readonly ProcessMark[]): boolean {
-  return marks.length > 0 && marks.every((m) => m.sgc_templates_only === false || m.sgc_templates_only === 0);
+  return marks.length > 0 && marks.every((m) => (m.sgc_templates_only === false || m.sgc_templates_only === 0) && m.has_signature === 0);
+}
+
+/** A task about signing («Solicitud de Firma», «Firmar documento»), but not «Confirmar» or «en firme». */
+export function isSignatureTaskName(name: unknown): boolean {
+  const plain = String(name ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /(?<![a-z])firm(?:as?|ar|ad[ao]s?|antes?)(?![a-z])/.test(plain);
 }
 
 const MAX_WAIT_MS = 1500;
@@ -26,8 +36,18 @@ export async function requestMayCelebrate(requestId: unknown, processId?: unknow
     const { recordset } = await query
       .input('id_request', sql.Int, id)
       .input('id_process', sql.Int, Number(processId) || null)
+      .input('signature_field', sql.NVarChar(30), ORION_SIGNATURE_FIELD_TYPE)
       .query<ProcessMark>(`
-        SELECT pc.sgc_templates_only
+        SELECT pc.sgc_templates_only,
+          CASE WHEN EXISTS (
+            SELECT 1 FROM process_form_field pff
+            WHERE pff.id_process_category = linked.id_process_category
+              AND pff.field_type = @signature_field AND pff.active = 1
+          ) OR EXISTS (
+            SELECT 1 FROM task_request_general trg
+            LEFT JOIN task_process_category tpc ON tpc.id = trg.id_task
+            WHERE trg.id_request_general = @id_request AND ${orionInternalTaskSql('trg', 'tpc')}
+          ) THEN 1 ELSE 0 END AS has_signature
         FROM (
           SELECT id_process_category FROM process_category_request_general WHERE id_request_general = @id_request
           UNION

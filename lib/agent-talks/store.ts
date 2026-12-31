@@ -1,10 +1,9 @@
 import 'server-only';
 import { sql, withMssqlPool } from '../mssqlPool';
 import {
-  canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_OPEN_CARDS, MAX_PER_MESSAGE, MAX_QUESTIONS_PER_CARD, mayAsk, questionHash, routeOf, withTopic,
+  canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
-import { notifyCard } from './notify-card';
 import { reportersFor, type TalkSettings } from './settings';
 
 /**
@@ -168,7 +167,7 @@ export async function activeAgents(): Promise<Array<AgentRef & { avatarUrl: stri
   return run(async (request) => (await request().query('SELECT id_agent AS id, code, display_name AS name, avatar_url AS avatarUrl, avatar_updated_at AS avatarAt FROM dbo.agent WHERE is_active = 1 ORDER BY display_name;')).recordset);
 }
 
-/** The active person that answers for the agent. Null: nobody can decide, so there is no card. */
+/** The active person that answers for the agent. */
 export const OPERATOR = `
   SELECT TOP (1) u.id, u.email FROM dbo.agent_profile p JOIN dbo.[user] u ON LOWER(u.email) = LOWER(LTRIM(RTRIM(p.owner_email))) AND u.isActive = 1
   WHERE p.id_agent = @to`;
@@ -208,8 +207,7 @@ async function isConnected(request: Request, idAgent: number): Promise<boolean> 
 /** Records one question and decides its way. The same key and the same question give the same row. */
 export async function createQuestion({ ask, from, to, person, refusal }: AskInput, settings: TalkSettings): Promise<TalkResult> {
   const hash = questionHash(ask);
-  let newCardFor: string | null = null;
-  const created = await inTransaction(async (request) => {
+  return inTransaction(async (request) => {
     await lockAsker(request, from);
     await closeExpired(request);
     const known = await request().input('from', sql.Int, from).input('key', sql.VarChar(64), ask.key)
@@ -238,66 +236,26 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
     const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
-    let status = 'pending';
-    let result = refusal;
-    let idCard: number | null = null;
-    if (route === 'blocked' || route === 'topic') result = route;
-    // It says so at once: nobody waits for the answer, or for a card, of an agent that does not read its questions.
-    if ((route === 'direct' || route === 'card') && !(await isConnected(request, to))) result = 'not-connected';
-    else if (route === 'card') {
-      const operator = await request().input('to', sql.Int, to).query<{ id: string; email: string }>(OPERATOR);
-      if (operator.recordset[0]) {
-        const card = await openCard(request, from, to, ask, settings.cardHours);
-        idCard = card.id;
-        if (card.isNew) newCardFor = operator.recordset[0].email;
-      } else result = 'no-operator';
-      status = 'waiting';
-    }
-    if (result) status = 'refused';
+    let result = refusal ?? (route === 'direct' ? null : route);
+    // It says so at once: nobody waits for the answer of an agent that does not read its questions.
+    if (route === 'direct' && !(await isConnected(request, to))) result = 'not-connected';
     const inserted = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('person', sql.NVarChar(191), person.id)
       .input('name', sql.NVarChar(255), person.name.slice(0, 255)).input('email', sql.NVarChar(255), person.email).input('conversation', sql.Int, ask.idConversation)
       .input('message', sql.Int, ask.idMessage).input('key', sql.VarChar(64), ask.key).input('hash', sql.Char(64), hash).input('topic', sql.VarChar(40), ask.topic)
       .input('company', sql.VarChar(20), ask.company)
       // The text of a refused question with personal data stays out of the database.
       .input('question', sql.NVarChar(sql.MAX), result === 'personal-data' ? null : ask.question)
-      .input('status', sql.VarChar(10), status).input('result', sql.VarChar(20), result)
-      // Only a question with a card has a late result. The agent that asks already has every other refusal.
-      .input('route', sql.VarChar(10), idCard !== null ? 'card' : route === 'direct' && !result ? 'direct' : 'none').input('card', sql.BigInt, idCard)
+      .input('status', sql.VarChar(10), result ? 'refused' : 'pending').input('result', sql.VarChar(20), result).input('route', sql.VarChar(10), result ? 'none' : 'direct')
       .input('timeout', sql.Int, settings.timeoutSeconds).input('days', sql.Int, settings.textDays)
       .query(`
         INSERT INTO dbo.agent_talk_request (id_from, id_to, id_person, person_name, person_email, id_conversation, id_message, request_key, question_hash, topic, company,
-          question, status, result, route, id_card, finished_at, expires_at, text_until)
+          question, status, result, route, finished_at, expires_at, text_until)
         OUTPUT inserted.id_request AS id, inserted.status, inserted.result, inserted.answer
-        SELECT @from, @to, @person, @name, @email, @conversation, @message, @key, @hash, @topic, @company, @question, @status, @result, @route, @card,
+        SELECT @from, @to, @person, @name, @email, @conversation, @message, @key, @hash, @topic, @company, @question, @status, @result, @route,
           CASE WHEN @status = 'refused' THEN SYSUTCDATETIME() END,
-          COALESCE((SELECT expires_at FROM dbo.agent_talk_card WHERE id_card = @card), DATEADD(SECOND, @timeout, SYSUTCDATETIME())), DATEADD(DAY, @days, SYSUTCDATETIME());`);
+          DATEADD(SECOND, @timeout, SYSUTCDATETIME()), DATEADD(DAY, @days, SYSUTCDATETIME());`);
     return toResult(inserted.recordset[0]);
   });
-  // After the commit: the card exists, and a push that fails does not lose the question.
-  if (newCardFor) await notifyCard(newCardFor, to);
-  return created;
-}
-
-/** One open card for each pair, topic and company: more questions join it. */
-async function openCard(request: Request, from: number, to: number, ask: Ask, hours: number): Promise<{ id: number; isNew: boolean }> {
-  const r = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
-    .query<{ id: string; questions: number }>(`
-      SELECT c.id_card AS id, (SELECT COUNT(*) FROM dbo.agent_talk_request r WHERE r.id_card = c.id_card) AS questions
-      FROM dbo.agent_talk_card c WHERE c.id_from = @from AND c.id_to = @to AND c.topic = @topic AND (c.company = @company OR (c.company IS NULL AND @company IS NULL))
-        AND c.status = 'open' AND c.expires_at > SYSUTCDATETIME();
-      SELECT COUNT(*) AS total FROM dbo.agent_talk_card WHERE id_to = @to AND status = 'open' AND expires_at > SYSUTCDATETIME();`);
-  const card = r.recordset[0];
-  const total = (r.recordsets as unknown as Array<Array<{ total: number }>>)[1][0].total;
-  if (card) {
-    if (card.questions >= MAX_QUESTIONS_PER_CARD) throw new TalkError('Ya hay muchas preguntas en espera de autorización.', 429);
-    return { id: Number(card.id), isNew: false };
-  }
-  if (total >= MAX_OPEN_CARDS) throw new TalkError('Ese agente tiene muchas autorizaciones pendientes.', 429);
-  const made = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('topic', sql.VarChar(40), ask.topic).input('company', sql.VarChar(20), ask.company)
-    .input('hours', sql.Int, hours).query<{ id: string }>(`
-      INSERT INTO dbo.agent_talk_card (id_from, id_to, topic, company, status, expires_at) OUTPUT inserted.id_card AS id
-      VALUES (@from, @to, @topic, @company, 'open', DATEADD(HOUR, @hours, SYSUTCDATETIME()));`);
-  return { id: Number(made.recordset[0].id), isNew: true };
 }
 
 /** Only the agent that asked reads the result. */
@@ -388,7 +346,7 @@ async function lostPermission(request: Request, idTo: number, id: number, settin
   return refusedNow(x.route, routeOf(general, pair, x.topic, x.company, now));
 }
 
-/** A question that a person authorized stays authorized while the pair has a live permission. */
+/** A question of an older card that a person authorized stays authorized while the pair has a live permission. */
 const refusedNow = (asked: string, now: Route) => now === 'blocked' || (asked === 'direct' && now !== 'direct');
 
 /** The same token again gives true: the agent did not receive the first confirmation. */
@@ -569,7 +527,7 @@ export async function listPermissions() {
   });
 }
 
-/** What an agent may ask on its own: the topics that need no card. */
+/** What an agent may ask. */
 export async function permissionsFrom(idFrom: number, settings: TalkSettings): Promise<Array<Permission & { to: string | null }>> {
   return run(async (request) => {
     const r = await request().input('from', sql.Int, idFrom).query(`

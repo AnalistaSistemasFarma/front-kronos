@@ -41,6 +41,7 @@ import { UserProvider } from '../lib/user-context';
 import { SapProvider } from '../lib/sap-context';
 import FloatingSessionBars from './chat/FloatingSessionBars';
 import IdleSessionGuard from './auth/IdleSessionGuard';
+import CursorStyle from './theme/CursorStyle';
 import {
   appCssVariablesResolver,
   buildDarkTheme,
@@ -253,6 +254,7 @@ export function Providers({
             <FloatingSessionBars />
             {/* Idle timeout and absolute session limit (account security, 2026-12-10). */}
             <IdleSessionGuard />
+            <CursorStyle />
           </SapProvider>
         </UserProvider>
       </ThemeProvider>

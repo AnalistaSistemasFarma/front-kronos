@@ -29,6 +29,7 @@ import {
   IconMail,
   IconLock,
   IconPalette,
+  IconPointer,
   IconSun,
   IconMoon,
   IconSearch,
@@ -49,6 +50,7 @@ import FontSection from './FontSection';
 import StartPageSection from './StartPageSection';
 import PasskeysSection from './PasskeysSection';
 import CelebrationSection from './CelebrationSection';
+import CursorSection from './CursorSection';
 import { usePasswordPolicyRules } from '../auth/usePasswordPolicyRules';
 import { CustomColorPicker } from '../theme/CustomColorPicker';
 import { PALETTES } from '../../lib/theme/palettes';
@@ -83,7 +85,7 @@ interface PasswordFormData {
   confirmPassword: string;
 }
 
-export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'celebraciones' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
+export type ProfileSectionKey = 'cuenta' | 'seguridad' | 'apariencia' | 'cursor' | 'celebraciones' | 'avatar' | 'asistentes' | 'firma' | 'inicio';
 
 interface SectionDef {
   key: ProfileSectionKey;
@@ -101,6 +103,7 @@ const SECTION_GROUPS: SectionDef[][] = [
   ],
   [
     { key: 'apariencia', label: 'Apariencia', icon: IconPalette, keywords: 'tema color paleta oscuro claro fuente letra grosor google personalización compañías' },
+    { key: 'cursor', label: 'Cursor', icon: IconPointer, keywords: 'personalización puntero mouse ratón flecha mano tamaño' },
     { key: 'celebraciones', label: 'Celebraciones', icon: IconConfetti, keywords: 'personalización emoji emojis animación autorizar cerrar' },
     { key: 'avatar', label: 'Mi avatar', icon: IconMoodSmile, keywords: 'avatar notion foto personaje' },
     { key: 'asistentes', label: 'Asistentes', icon: IconRobot, keywords: 'agentes avatar muñequitos 3d chat' },
@@ -500,6 +503,9 @@ export default function ProfileSettingsPanel({
 
       case 'firma':
         return <MiFirmaGssSection onResultado={showResult} />;
+
+      case 'cursor':
+        return <CursorSection />;
 
       case 'celebraciones':
         return <CelebrationSection />;
