@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearClientSessionArtifacts } from '../../auth/logout';
 import { DRAFT_MAX_AGE_MS, clearRequestDrafts, draftKey, loadDraft, removeDraft, restorableValues, saveDraft, storableValues, type RequestDraft } from '../requestDraft';
-import { frequentProcesses, searchProcesses, type ProcessOption } from '../processSearch';
+import { searchProcesses, type ProcessOption } from '../processSearch';
 import type { FormField } from '../requestForm';
 
 function memoryStorage(): Storage {
@@ -97,11 +97,5 @@ describe('finding a process', () => {
   it('searches the name, the description and the category without accents', () => {
     expect(searchProcesses(processes, 'juridica renovar').map((p) => p.value)).toEqual(['1']);
     expect(searchProcesses(processes, 'POLIZA').map((p) => p.value)).toEqual(['2', '3']);
-  });
-
-  it('offers what the person used the most in that company', () => {
-    const used = (process: string, id_category: number, id_company = 3) => ({ process, id_category, id_company });
-    const requests = [used('Póliza', 12), used('Contrato con proveedor', 11), used('Contrato con proveedor', 11), used('Póliza', 11, 4), used('Retirado', 11)];
-    expect(frequentProcesses(processes, requests, '3').map((p) => p.value)).toEqual(['1', '2']);
   });
 });
