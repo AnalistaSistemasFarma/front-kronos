@@ -31,13 +31,17 @@
 
 .tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .tabs button {
-  /* Each tab takes the width of its own word, so the longest one keeps its margin. */
-  flex: 1 1 auto;
+  /* Each tab is never narrower than its own word and margin. When the font is too wide for the screen, the line moves sideways. */
+  flex: 1 0 auto;
+  white-space: nowrap;
+  outline-offset: -2px;
   min-height: 44px;
   padding: 0 8px;
   border-radius: 12px;

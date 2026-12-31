@@ -35,8 +35,11 @@ async function read(texts: boolean, cursor = ''): Promise<{ data: TalksData } | 
 export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: RecordTab | null; tabs: ReactNode; onTab: (tab: RecordTab) => void; /** Goes up when the chart saved. */ changed: number }) {
   const wide = useMediaQuery('(min-width: 992px)', false, { getInitialValueInEffect: true });
   const [data, setData] = useState<TalksData | null>(null);
-  // Each text of the list is recorded for its reader, so the page asks for them only when a reader opens the list.
-  const [withTexts, setWithTexts] = useState(false);
+  // Each text of the list is recorded for its reader, so the page asks for them only while a reader has the list open.
+  const readsList = tab === 'exchanges' && Boolean(data?.canReadTexts);
+  const listOpen = useRef(false);
+  useEffect(() => { listOpen.current = readsList; }, [readsList]);
+  // False also after a refresh from another tab: that one came without texts.
   const [textsReady, setTextsReady] = useState(false);
   const [failure, setFailure] = useState<{ error: string; again: boolean } | null>(null);
   const [more, setMore] = useState({ questions: false, reports: false });
@@ -58,18 +61,18 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const lastLoad = useRef(0);
   const load = useCallback(async () => {
     const turn = ++lastLoad.current;
-    const answer = await read(withTexts);
+    const texts = listOpen.current;
+    const answer = await read(texts);
     if (turn !== lastLoad.current) return;
     if ('error' in answer) return setFailure(answer);
     setFailure(null);
     setNow(new Date());
     setData(answer.data);
-    setTextsReady(withTexts);
+    setTextsReady(texts);
     setMore({ questions: answer.data.questions.length === PAGE, reports: answer.data.reports.length === PAGE });
-  }, [withTexts]);
+  }, []);
   useEffect(() => void load(), [load, changed]);
-  const readsList = tab === 'exchanges' && Boolean(data?.canReadTexts);
-  useEffect(() => { if (readsList) setWithTexts(true); }, [readsList]);
+  useEffect(() => { if (readsList && !textsReady) void load(); }, [readsList, textsReady, load]);
   useEffect(() => setSearch(''), [tab]);
 
   /** `before`: what the person saw. The server refuses the change when another person changed it since then. */
@@ -81,8 +84,10 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
     const body = (await res?.json().catch(() => null)) as { error?: string; saved?: PermissionChange } | null;
     if (res?.ok) {
       // The record of questions keeps its loaded pages.
-      const fresh = await read(withTexts);
+      const texts = listOpen.current;
+      const fresh = await read(texts);
       if ('data' in fresh) {
+        setTextsReady(texts);
         setNow(new Date());
         setData((old) => ({ ...fresh.data, questions: addPage(fresh.data.questions, old?.questions ?? []), reports: addPage(fresh.data.reports, old?.reports ?? []) }));
       }
@@ -149,7 +154,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const loadMore = async () => {
     setLoadingMore(true);
     const cursor = [more.questions && `before=${data.questions.at(-1)!.id}`, more.reports && `beforeReport=${data.reports.at(-1)!.id}`].filter(Boolean).join('&');
-    const answer = await read(withTexts, cursor);
+    const answer = await read(readsList, cursor);
     setLoadingMore(false);
     if ('error' in answer) return void toast.error(answer.error);
     setData((old) => ({ ...answer.data, questions: more.questions ? addPage(old!.questions, answer.data.questions) : old!.questions, reports: more.reports ? addPage(old!.reports, answer.data.reports) : old!.reports }));

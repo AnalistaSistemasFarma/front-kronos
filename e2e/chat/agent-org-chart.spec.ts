@@ -157,18 +157,73 @@ test.describe('Agent org chart', () => {
     await expect(row).toContainText('¿Cuántas solicitudes hay?');
     await expect(row).toContainText('Hay tres.');
     await expect(row).toContainText('Agente guía → Agente demo. Solicitudes y casos. GSS');
-    // The tabs stay in one line, and the words of each one keep their margin.
-    for (const width of [375, 390, 430]) {
-      await page.setViewportSize({ width, height: 844 });
-      const tabs = await page.getByRole('tab').evaluateAll((all) => all.map((t) => ({ top: t.getBoundingClientRect().top, fits: t.scrollWidth <= t.clientWidth && parseFloat(getComputedStyle(t).paddingRight) >= 8 })));
-      expect(tabs.every((t) => t.fits && t.top === tabs[0].top), `${width}px`).toBe(true);
-    }
     expect(sent).toHaveLength(0);
     await row.click();
     await expect(page.getByText(TEXTS.question)).toBeVisible();
     await expect(page.getByText(TEXTS.answer)).toBeVisible();
     await expect(page.getByText('Su lectura quedó registrada.')).toBeVisible();
     expect(sent).toEqual([{ action: 'texts', id: 7 }]);
+  });
+
+  test('phone: the tabs stay in one line with their margin, also with a wide font', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    await simulate(page);
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-row-demo')).toBeVisible();
+    for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+      if (font) await page.addStyleTag({ content: `[role=tab] { font-family: ${font} !important; letter-spacing: 1px !important; }` });
+      for (const width of [320, 375, 390, 430]) {
+        await page.setViewportSize({ width, height: 844 });
+        // From the chart the header is a new one, so its line starts at the first tab.
+        await page.getByRole('tab', { name: 'Organigrama' }).click();
+        await page.getByRole('tab', { name: 'Conversaciones' }).click();
+        await expect(page.getByTestId('talks-row-question-7')).toBeVisible();
+        const seen = await page.getByRole('tablist').evaluate((line) => {
+          const box = line.getBoundingClientRect();
+          const all = [...line.children].map((t) => ({ rect: t.getBoundingClientRect(), fits: t.scrollWidth <= t.clientWidth && parseFloat(getComputedStyle(t).paddingRight) >= 8 }));
+          const last = all[all.length - 1].rect;
+          return { fits: all.every((t) => t.fits), oneLine: all.every((t) => t.rect.top === all[0].rect.top), selectedInView: last.right <= box.right + 1 && last.left >= box.left - 1, pageScrolls: document.documentElement.scrollWidth > window.innerWidth };
+        });
+        expect(seen, `${width}px ${font}`).toEqual({ fits: true, oneLine: true, selectedInView: true, pageScrolls: false });
+      }
+    }
+  });
+
+  test('desktop: a refresh from another tab does not ask for the texts', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await signIn(context, baseURL!);
+    await simulate(page, true, true);
+    const reads: boolean[] = [];
+    page.on('request', (r) => { if (r.method() === 'GET' && r.url().includes('/api/chat/talks') && !r.url().includes('org=1')) reads.push(r.url().includes('texts=1')); });
+    const row = page.getByTestId('talks-row-question-7');
+    await page.goto('/process/chat/controls/talks');
+    await expect(page.getByTestId('org-card-lead')).toBeVisible();
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    await expect(row).toContainText('Hay tres.');
+    expect(reads.at(-1)).toBe(true);
+
+    // The chart saves, and that refreshes the hidden list.
+    await page.getByRole('tab', { name: 'Organigrama' }).click();
+    let before = reads.length;
+    await page.getByTestId('org-dot-lead|demo').click();
+    await page.getByRole('radio', { name: 'Sin línea. No se comunican' }).check();
+    await page.getByRole('button', { name: 'Revisar y guardar' }).click();
+    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+    await expect.poll(() => reads.length).toBeGreaterThan(before);
+    expect(reads.slice(before)).not.toContain(true);
+
+    // A change in Permisos refreshes it too.
+    await page.getByRole('tab', { name: 'Permisos' }).click();
+    before = reads.length;
+    await page.getByRole('switch').first().click({ force: true });
+    await expect.poll(() => reads.length).toBeGreaterThan(before);
+    expect(reads.slice(before)).not.toContain(true);
+
+    // The texts come back with the list.
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    await expect(row).toContainText('Hay tres.');
+    expect(reads.at(-1)).toBe(true);
   });
 
   test('phone: another person keeps the row without texts', async ({ page, context, baseURL }) => {
