@@ -49,7 +49,7 @@ describe('permissions', () => {
   });
   it('open by default: unblocking gives back the default, and the row says it', () => {
     const shut = permission({ blocked: true, topics: [], endsAt: null, maxPerDay: 3 });
-    const back = { from: 'a', to: 'b', blocked: false, allTopics: true, topics: [], maxPerDay: 20, endsAt: null };
+    const back = { from: 'a', to: 'b', blocked: false, allTopics: true, topics: [], maxPerDay: 1000, endsAt: null };
     expect(defaultChange(shut)).toEqual(back);
     expect(flipped(shut, NOW, topics, true)).toEqual(back);
     expect(flipped(shut, NOW, topics)).toBeNull();
@@ -57,7 +57,7 @@ describe('permissions', () => {
     expect(flipped({ ...closed, allTopics: true }, NOW, topics, true)).toMatchObject({ to: null, allTopics: false });
     expect(permissionNotes(permission(back), NOW, topics, true)).toEqual([{ text: 'Abierto por defecto. Sin usar' }]);
     expect(permissionNotes(permission(back), NOW, topics)).toEqual([{ text: 'Todos los temas. Sin usar' }]);
-    expect(permissionNotes(permission({ ...back, maxPerDay: 5 }), NOW, topics, true)).toEqual([{ text: 'Todos los temas. Sin usar' }]);
+    expect(permissionNotes(permission({ ...back, maxPerDay: 20 }), NOW, topics, true)).toEqual([{ text: 'Todos los temas. Sin usar' }]);
   });
   it('lists the agents without permissions and says why one cannot answer', () => {
     const d = data([closed]);
@@ -93,6 +93,11 @@ describe('form', () => {
   it('names every field that is missing', () => {
     const result = readForm({ from: '', to: '', allTopics: false, topics: [], company: '', perDay: '0', until: '' }, null, data([]), NOW);
     expect('errors' in result && Object.keys(result.errors).sort()).toEqual(['from', 'perDay', 'to', 'topics']);
+  });
+  it('a new permission starts with the limit of the mode, and an old one keeps its own', () => {
+    expect(formOf(null, topics, NOW).perDay).toBe('20');
+    expect(formOf(null, topics, NOW, '', true).perDay).toBe('1000');
+    expect(formOf(permission(), topics, NOW, '', true).perDay).toBe('20');
   });
   it('asks for the company only when a topic uses one', () => {
     const form = { ...formOf(null, topics, NOW, 'b'), to: 'c', allTopics: false, topics: ['sales'] };

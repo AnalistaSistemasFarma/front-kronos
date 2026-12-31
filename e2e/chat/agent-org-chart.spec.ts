@@ -333,7 +333,7 @@ test.describe('Agent org chart', () => {
     await page.getByTestId('org-unblock').check();
     await page.getByRole('button', { name: 'Guardar', exact: true }).click();
     await expect.poll(() => saved.length).toBe(1);
-    expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null, unblock: true }] });
+    expect(saved[0]).toMatchObject({ action: 'org-save', lines: [{ from: 'demo', to: 'other', open: true, allTopics: true, topics: [], maxPerDay: 1000, endsAt: null, unblock: true }] });
   });
 
   test('phone: an agent with a general block does not say open by default for its own questions', async ({ page, context, baseURL }) => {

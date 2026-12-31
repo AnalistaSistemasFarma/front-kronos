@@ -56,7 +56,7 @@ Todo está apagado si falta `AGENT_TALKS` o `AGENT_TALKS_PROTECTED`. Requiere el
 
 - `AGENT_TALKS`: `on` enciende la función.
 - `AGENT_TALKS_PROTECTED`: códigos de los agentes que nadie puede consultar, separados por comas. `none` indica que no hay ninguno.
-- `AGENT_TALKS_DEFAULT`: `open` abre por defecto todas las parejas de agentes que no tienen un permiso guardado, para todos los temas y empresas, con los límites normales. Un bloqueo, un permiso con temas elegidos y un permiso vencido siguen limitando. Sin la variable, o con otro valor, solo conversan las parejas con permiso (`closed`).
+- `AGENT_TALKS_DEFAULT`: `open` abre por defecto todas las parejas de agentes que no tienen un permiso guardado, para todos los temas y empresas. El límite diario de esas parejas es de 1.000 preguntas; con la regla cerrada, un permiso nuevo empieza con 20. Un límite guardado en un permiso sigue mandando, también si es 20. Un bloqueo, un permiso con temas elegidos y un permiso vencido siguen limitando. Sin la variable, o con otro valor, solo conversan las parejas con permiso (`closed`).
 - El servidor MCP (`mcp/`) necesita los mismos valores de `AGENT_TALKS`, `AGENT_TALKS_PROTECTED`, `AGENT_TALKS_PEOPLE` y `AGENT_TALKS_DEFAULT` para que un agente lea proyectos al responder una pregunta de otro agente. Sin ellos, rechaza esa lectura.
 - `AGENT_TALKS_EDITORS`: ids de los administradores que cambian la jerarquía, las líneas y los permisos. Máximo dos. Sin la variable, o con más de dos, nadie los cambia. Los demás administradores solo los ven.
 - `AGENT_TALKS_PEOPLE`: ids de los usuarios que pueden usar la función. Sin la variable, nadie.

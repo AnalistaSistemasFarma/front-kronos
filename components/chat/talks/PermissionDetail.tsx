@@ -2,7 +2,7 @@
 
 import { UnstyledButton } from '@mantine/core';
 import { companyLabel } from '../../../lib/agent-controls/wording';
-import { active, companiesText, dateLabel, DEFAULT_PER_DAY, expired, fullMoment, isWide, type TalkPermission, type TalkTopic } from '../../../lib/agent-talks/view';
+import { active, companiesText, dateLabel, defaultPerDay, expired, fullMoment, isWide, type TalkPermission, type TalkTopic } from '../../../lib/agent-talks/view';
 import { Facts, Switch } from './parts';
 import css from './talks.module.css';
 
@@ -69,7 +69,7 @@ export default function PermissionDetail({ permission: p, topics, now, count, ca
       {(see || canEdit) && (
         <div className={css.foot}>
           {see}
-          {canEdit && openByDefault && !everyone && !(wide && p.maxPerDay === DEFAULT_PER_DAY) && <UnstyledButton disabled={busy} onClick={onDefault}>Volver a Abierto por defecto</UnstyledButton>}
+          {canEdit && openByDefault && !everyone && !(wide && p.maxPerDay === defaultPerDay(true)) && <UnstyledButton disabled={busy} onClick={onDefault}>Volver a Abierto por defecto</UnstyledButton>}
           {canEdit && <UnstyledButton className={css.primary} onClick={onEdit}>Cambiar límites</UnstyledButton>}
         </div>
       )}

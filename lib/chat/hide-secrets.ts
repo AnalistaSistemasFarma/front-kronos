@@ -13,9 +13,24 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 ];
 /** "password: x", "la clave es x", "API_KEY=x": the label stays and the value goes. */
 const LABELLED_SECRET = /(password|passwd|pwd|contraseña|contrasena|clave|secret|api[_-]?key|token|pin)(["'`*]{0,3}\s{0,3}(?:=|:|\bes\b)\s{0,3}["'`*]{0,3})([^\s"'`*]{4,})/gi;
+/**
+ * "la contraseña del portal es x1": up to six words between the label and the value, in the same line. A sentence can have this shape
+ * without a password, so the value must have a digit or a symbol. Every repetition has a limit, so a long text takes linear time.
+ */
+/* eslint-disable security/detect-unsafe-regex, security/detect-non-literal-regexp -- fixed patterns with limited repetitions; the test measures them with 200 KB */
+const DISTANT_SECRET = new RegExp(
+  [
+    /(?<!\p{L})(password|passwd|pwd|contraseña|contrasena|clave|secret|api[_-]?key|token|pin)/u,
+    /((?:[ \t]{1,3}[\p{L}\p{N}_/@.-]{0,39}[\p{L}\p{N}_]){0,6}?(?:[ \t]{1,3}es(?:\s{0,3}:|(?=\s))|["'`*]{0,3}[ \t]{0,3}[:=])\s{0,3}["'`*]{0,3})/u,
+    /(?=[^\s"'`]{0,200}?(?:[\p{N}#$%&@+=_^~]|[!?*][\p{L}\p{N}]))[^\s"'`]{4,}/u,
+  ].map((part) => part.source).join(''),
+  'giu',
+);
+/* eslint-enable security/detect-unsafe-regex, security/detect-non-literal-regexp */
 
 export function hideSecrets(text: string): string {
   let out = text;
   for (const pattern of SECRET_PATTERNS) out = out.replace(pattern, HIDDEN);
-  return out.replace(LABELLED_SECRET, (_all, label: string, link: string) => `${label}${link}${HIDDEN}`);
+  const mask = (_all: string, label: string, link: string) => `${label}${link}${HIDDEN}`;
+  return out.replace(LABELLED_SECRET, mask).replace(DISTANT_SECRET, mask);
 }

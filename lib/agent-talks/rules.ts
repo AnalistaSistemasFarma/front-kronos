@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import catalog from '../agent-access/function-catalog.json';
 import { CLOSED_AREAS } from '../agent-controls/link-rules';
 import source from './topics.json';
+import { defaultPerDay, MAX_PER_DAY } from './view';
 
 /** Who can ask whom, and about what. Pure rules: no database and no clock of their own. */
 
@@ -30,8 +31,6 @@ export const CLOSED_TOPICS = CLOSED_AREAS;
 export const MAX_QUESTION = 4000;
 export const MAX_ANSWER = 12000;
 export const MAX_PER_MESSAGE = 3;
-export const DEFAULT_PER_DAY = 20;
-export const MAX_PER_DAY = 1000;
 export const MAX_DAYS = 366;
 
 /** A topic and its companies. null: every company. They stay together, so a new topic never widens the companies of another one. */
@@ -93,7 +92,7 @@ export function mayAsk(permissions: Permission[], idTo: number, now: Date, openB
 
 /** What `routeOf` allows to a pair without a stored row when the communication is open by default, in the shape of a permission. */
 export const defaultPermission = (idTo: number): Permission => ({
-  idTo, blocked: false, allTopics: true, topics: TOPICS.filter((t) => t.explicit).map((t) => ({ topic: t.id, companies: null })), maxPerDay: DEFAULT_PER_DAY, endsAt: null,
+  idTo, blocked: false, allTopics: true, topics: TOPICS.filter((t) => t.explicit).map((t) => ({ topic: t.id, companies: null })), maxPerDay: defaultPerDay(true), endsAt: null,
 });
 
 /** A row for every agent can only close: it stops all the questions of its agent. Only the line between two agents opens a question. */
@@ -106,11 +105,11 @@ export interface DayLimit {
 }
 
 /** Every daily limit that counts: the one of the permission that lets the question pass, and always the one of the pair. */
-export function limitsOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date): DayLimit[] {
+export function limitsOf(general: Permission | null, pair: Permission | null, topic: string, company: string | null, now: Date, openByDefault = false): DayLimit[] {
   const ofPair: DayLimit | null = live(pair, now) ? { perDay: pair.maxPerDay, scope: 'pair' } : null;
   const byGeneral = live(general, now) && (topic === ANY_TOPIC ? general.allTopics : allows(general, topic, company));
   if (byGeneral) return [{ perDay: general.maxPerDay, scope: 'agent' }, ...(ofPair ? [ofPair] : [])];
-  return [ofPair ?? { perDay: DEFAULT_PER_DAY, scope: 'pair' }];
+  return [ofPair ?? { perDay: defaultPerDay(openByDefault), scope: 'pair' }];
 }
 
 export interface Ask {
@@ -174,7 +173,7 @@ export interface PermissionInput extends Omit<Permission, 'idTo'> {
   to: string | null;
 }
 
-export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], companies: string[], now: Date): { value: PermissionInput } | { error: string } {
+export function validatePermission(body: Record<string, unknown>, agents: string[], guarded: string[], companies: string[], now: Date, openByDefault = false): { value: PermissionInput } | { error: string } {
   const from = agents.find((a) => a === body.from);
   const to = body.to === null ? null : agents.find((a) => a === body.to);
   if (!from) return { error: 'Escoja el agente que pregunta.' };
@@ -195,7 +194,7 @@ export function validatePermission(body: Record<string, unknown>, agents: string
     if (topic.byCompany && chosen !== null && (chosen.length === 0 || chosen.some((c) => !companies.includes(c)))) return { error: 'Escoja una empresa válida para cada tema.' };
     topics.push({ topic: topic.id, companies: topic.byCompany ? chosen : null });
   }
-  const maxPerDay = Number(body.maxPerDay ?? DEFAULT_PER_DAY);
+  const maxPerDay = Number(body.maxPerDay ?? defaultPerDay(openByDefault));
   if (!Number.isInteger(maxPerDay) || maxPerDay < 1 || maxPerDay > MAX_PER_DAY) return { error: `El límite diario va de 1 a ${MAX_PER_DAY}.` };
   const end = body.endsAt ? new Date(String(body.endsAt)) : null;
   if (end && !(end > now && end.getTime() - now.getTime() <= MAX_DAYS * 86_400_000)) return { error: 'La fecha de vencimiento no es válida.' };

@@ -635,7 +635,15 @@ describe('the communication that is open by default', () => {
     await finishQuestion(2, 7, 't', { answer: 'A' }, OPEN);
     expect(finished()).toMatchObject({ status: 'refused', answer: null });
   });
-  it.each([['the day', { agent: 0, pair: 20, message: 0 }], ['the message', { agent: 0, pair: 0, message: 10 }]])('keeps the usual limit of %s', async (_name, used) => {
+  it('question 21 of the day passes without a stored permission, and a stored limit of 20 still stops it', async () => {
+    script('AS agent, COALESCE', [{ agent: 20, pair: 20, message: 0 }]);
+    script('LEFT JOIN dbo.agent_talk_permission', nothing);
+    await createQuestion(input, OPEN);
+    expect(inserted()).toMatchObject({ status: 'pending' });
+    script('LEFT JOIN dbo.agent_talk_permission', [row({ all_topics: true, max_per_day: 20 })]);
+    await expect(createQuestion(input, OPEN)).rejects.toThrow('límite diario');
+  });
+  it.each([['the day', { agent: 0, pair: 1000, message: 0 }], ['the message', { agent: 0, pair: 0, message: 10 }]])('keeps the usual limit of %s', async (_name, used) => {
     script('LEFT JOIN dbo.agent_talk_permission', nothing);
     script('AS agent, COALESCE', [used]);
     await expect(createQuestion(input, OPEN)).rejects.toThrow(/límite|permite 10/);
@@ -669,7 +677,7 @@ describe('the communication that is open by default', () => {
     const closed = { to: 'closed', idTo: 4, blocked: true, allTopics: true, topics: [], maxPerDay: 20, endsAt: null };
     const { agents } = await agentsFor(1, [closed], OPEN);
     expect(agents.map((a) => a.code)).toEqual(['other']);
-    expect(withDefaults([closed], agents)).toEqual([closed, { to: 'other', byDefault: true, idTo: 2, blocked: false, allTopics: true, topics: [{ topic: 'work_notes', companies: null }], maxPerDay: 20, endsAt: null }]);
+    expect(withDefaults([closed], agents)).toEqual([closed, { to: 'other', byDefault: true, idTo: 2, blocked: false, allTopics: true, topics: [{ topic: 'work_notes', companies: null }], maxPerDay: 1000, endsAt: null }]);
   });
   it('records a missing connection apart from a permission', async () => {
     await finishQuestion(2, 7, 't', { refused: 'no-connection' }, OPEN);

@@ -1,6 +1,6 @@
 import { companyLabel } from '../agent-controls/wording';
 import type { TopicGrant } from './rules';
-import { DEFAULT_PER_DAY, dateField, dateLabel, endOfDay, lastDate, type TalkTopic } from './view';
+import { dateField, dateLabel, defaultPerDay, endOfDay, lastDate, type TalkTopic } from './view';
 
 /**
  * What the organization chart shows and changes. No React and no node modules: the browser and the server load this file.
@@ -108,8 +108,8 @@ export const withLine = (d: OrgDraft, from: string, to: string, catalog: TalkTop
 /** Leaves one direction as the default, without a limit of its own. */
 export const withDefault = (d: OrgDraft, from: string, to: string): OrgDraft => setDefault({ ...d, lines: d.lines.filter((l) => l.from !== from || l.to !== to) }, from, to, true);
 
-/** A rule that says the same as the default needs no line. */
-const saysDefault = (line: OrgLine) => line.allTopics && line.endsAt === null && (line.maxPerDay ?? DEFAULT_PER_DAY) === DEFAULT_PER_DAY && line.topics.every((g) => g.companies === null);
+/** Only when everything is open by default: a rule that says the same needs no line. */
+const saysDefault = (line: OrgLine) => line.allTopics && line.endsAt === null && (line.maxPerDay ?? defaultPerDay(true)) === defaultPerDay(true) && line.topics.every((g) => g.companies === null);
 
 /**
  * The panel edits the two directions of a pair together. With `saved`, a direction that is open by default gets a line of its own when the
@@ -239,7 +239,7 @@ export function summaryOf(saved: Pick<OrgData, 'agents' | 'lines' | 'bosses' | '
       }),
       included: line.allTopics ? catalog.filter((t) => everything || !t.explicit).map((t) => t.label) : [],
       apart: line.allTopics && !everything ? catalog.filter((t) => t.explicit && !grantOf(line, t.id)).map((t) => t.label) : [],
-      end: byDefault ? `${DEFAULT_WORDS.toLowerCase()}, ${endWords(line)}` : endWords(line), perDay: line.maxPerDay ?? DEFAULT_PER_DAY,
+      end: byDefault ? `${DEFAULT_WORDS.toLowerCase()}, ${endWords(line)}` : endWords(line), perDay: line.maxPerDay ?? defaultPerDay(saved.defaults !== undefined),
     };
     const first = result.open[0];
     if (first && same({ ...first, pairs: 0 }, { ...block, pairs: 0 })) first.pairs.push({ from, to });
@@ -285,7 +285,7 @@ export function changesOf(saved: OrgDraft & Pick<OrgData, 'version' | 'blocked'>
   for (const from of Object.keys(draft.defaults ?? {})) {
     for (const to of defaultsFrom(draft, from)) {
       if (isDefault(saved, from, to)) continue;
-      save.lines.push({ ...NEW_LINE, maxPerDay: DEFAULT_PER_DAY, from, to, open: true });
+      save.lines.push({ ...NEW_LINE, maxPerDay: defaultPerDay(true), from, to, open: true });
       const closed = isBlocked(saved, from, to);
       if (closed) unblocks.push({ from, to });
       words.push(`${closed ? 'Se quita un bloqueo. ' : ''}Vuelve a ${DEFAULT_WORDS}: ${canAsk(name(from), name(to))}`);
@@ -309,5 +309,3 @@ export function historyWords(record: { from: string; to: string | null; before: 
   const words = `${canAsk(from, to)}. ${ruleWords(line, catalog)}`;
   return before && !before.blocked ? `Ajuste: ${words}` : words;
 }
-
-export const LINE_LIMIT = DEFAULT_PER_DAY;

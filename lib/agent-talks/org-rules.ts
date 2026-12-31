@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_PER_DAY, validatePermission, type Permission } from './rules';
+import { validatePermission, type Permission } from './rules';
+import { defaultPerDay } from './view';
 
 /**
  * The checks of the organization chart. A line is the permission of one pair, so it follows the same rules as the list of permissions.
@@ -71,11 +72,11 @@ export function validateOrg(body: Record<string, unknown>, state: OrgState, guar
     if (item.open !== true) {
       // Closing keeps the row, its limit and its history. It is always possible, also when the agent became protected.
       if (old && !old.blocked) lines.push({ from, to, next: { blocked: true, allTopics: old.allTopics, topics: old.topics, maxPerDay: old.maxPerDay, endsAt: old.endsAt } });
-      else if (!old && state.openByDefault && from !== to) lines.push({ from, to, next: { blocked: true, allTopics: true, topics: [], maxPerDay: DEFAULT_PER_DAY, endsAt: null } });
+      else if (!old && state.openByDefault && from !== to) lines.push({ from, to, next: { blocked: true, allTopics: true, topics: [], maxPerDay: defaultPerDay(true), endsAt: null } });
       continue;
     }
     if (old?.blocked && item.unblock !== true) return { error: 'Esta línea está bloqueada. Confirme que quiere quitar el bloqueo.' };
-    const checked = validatePermission({ ...item, from, to, blocked: false, maxPerDay: item.maxPerDay ?? old?.maxPerDay ?? DEFAULT_PER_DAY }, state.agents, guarded, companies, now);
+    const checked = validatePermission({ ...item, from, to, blocked: false, maxPerDay: item.maxPerDay ?? old?.maxPerDay ?? defaultPerDay(state.openByDefault) }, state.agents, guarded, companies, now);
     if ('error' in checked) return checked;
     const { from: _from, to: _to, ...next } = checked.value;
     if (!next.allTopics && next.topics.length === 0) return { error: 'Elija al menos un tema.' };
