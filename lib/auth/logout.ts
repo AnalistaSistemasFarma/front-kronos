@@ -1,5 +1,6 @@
 import { closeMailCache } from '../correo/mailClientCache';
 import { clearRequestDrafts } from '../requests-general/requestDraft';
+import { clearStoredFont } from '../theme/fontPaint';
 import { isSafeRelativePath } from './safe-redirect';
 
 /** Entrada por defecto tras login; /home resuelve Mis procesos > Solicitante > hub. */
@@ -13,6 +14,7 @@ export function clearClientSessionArtifacts() {
   if (typeof window === 'undefined') return;
   closeMailCache();
   clearRequestDrafts();
+  clearStoredFont();
   try {
     localStorage.removeItem('selectedCompany');
     // Rastros típicos de NextAuth / MSAL en storage (si existieran).

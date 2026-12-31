@@ -31,7 +31,7 @@ async function setUp(page: Page, context: BrowserContext, baseURL: string, uiFon
   await context.addCookies([
     { name: 'next-auth.session-token', value: token, domain: new URL(baseURL).hostname, path: '/', httpOnly: true, sameSite: 'Lax' },
   ]);
-  const state = { uiFont, saved: [] as string[], files: [] as string[], fail: false, failSave: false, saveDelay: 0, sessionDelay: 0 };
+  const state = { uiFont, saved: [] as string[], sessionReads: [] as string[], files: [] as string[], fail: false, failSave: false, saveDelay: 0, sessionDelay: 0 };
   await page.route('**/api/ui-fonts/**', (route) => {
     state.files.push(decodeURIComponent(new URL(route.request().url()).pathname.replace('/api/ui-fonts/', '')));
     return state.fail ? route.fulfill({ status: 502, json: {} }) : route.fulfill({ contentType: 'font/woff2', body: FONT_FILE });
@@ -40,6 +40,7 @@ async function setUp(page: Page, context: BrowserContext, baseURL: string, uiFon
     const { uiFont: read, sessionDelay } = state;
     state.sessionDelay = 0;
     if (sessionDelay) await new Promise((done) => setTimeout(done, sessionDelay));
+    state.sessionReads.push(read);
     return route.fulfill({ json: { user: { ...PERSON, uiFont: read, colorScheme: 'light', themePalette: 'azul' }, expires: '2099-01-01T00:00:00Z' } });
   });
   await page.route('**/api/profile', async (route) => {
@@ -65,6 +66,7 @@ const bodyStyle = (page: Page) =>
 const titleWeight = (page: Page) => page.locator('h2, h3').first().evaluate((el) => getComputedStyle(el).fontWeight);
 const search = (page: Page) => page.getByRole('textbox', { name: 'Buscar letra' });
 const row = (page: Page, family: string) => page.getByRole('button', { name: new RegExp(`^${family}, `) });
+const openSection = (page: Page, name: string) => page.getByRole('button', { name }).first().click();
 const level = (page: Page, name: string) => page.getByText(name, { exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
@@ -170,6 +172,29 @@ test.describe('Profile · Google Fonts and weight', () => {
     expect(seen.slice(seen.indexOf('500')).every((weight) => weight === '500')).toBe(true);
   });
 
+  test('a failed save after changing tabs brings back the last saved font, not the first one', async ({ page, context, baseURL }) => {
+    const state = await setUp(page, context, baseURL!);
+    await page.goto('/profile?seccion=apariencia');
+    await search(page).fill('montserrat');
+    await expect(row(page, 'Montserrat')).toBeVisible();
+    state.sessionDelay = 5000;
+    await row(page, 'Montserrat').click();
+    await expect.poll(() => state.saved).toEqual(['google:Montserrat']);
+    // Chosen while the session is being read again: it is saved without waiting for that answer.
+    await level(page, 'Media').click();
+    await expect.poll(() => state.saved, { timeout: 4000 }).toEqual(['google:Montserrat', 'google:Montserrat@500']);
+    await expect.poll(() => state.sessionReads.at(-1), { timeout: 15_000 }).toBe('google:Montserrat@500');
+
+    await openSection(page, 'Cuenta');
+    await expect(search(page)).toBeHidden();
+    await openSection(page, 'Apariencia');
+    state.failSave = true;
+    await search(page).fill('lato');
+    await row(page, 'Lato').click();
+    await expect(page.getByText('No se pudo guardar Lato. Se conserva la letra anterior.')).toBeVisible();
+    expect(await bodyStyle(page)).toMatchObject({ family: expect.stringMatching(/^"?Montserrat/), weight: '500' });
+  });
+
   test('shows a decorative font only by name or filter, and works with the keyboard', async ({ page, context, baseURL }) => {
     await setUp(page, context, baseURL!);
     await page.goto('/profile?seccion=apariencia');
@@ -196,6 +221,23 @@ test.describe('Profile · Google Fonts and weight', () => {
     expect(await page.evaluate(() => (window as unknown as { atStart: unknown }).atStart)).toEqual(['google', '600']);
     await expect.poll(async () => (await bodyStyle(page)).family).toContain('Montserrat');
     expect((await bodyStyle(page)).weight).toBe('600');
+  });
+
+  test('sign out forgets the font: the next person on this computer does not see it', async ({ page, context, baseURL }) => {
+    await setUp(page, context, baseURL!, 'google:Montserrat@500');
+    await page.goto('/profile?seccion=apariencia');
+    const stored = () => page.evaluate(() => [localStorage.getItem('theme-font'), localStorage.getItem('theme-font-paint')].join(' '));
+    await expect.poll(stored).toContain('Montserrat');
+    await page.route('**/api/auth/csrf', (route) => route.fulfill({ json: { csrfToken: 'x' } }));
+    await page.route('**/api/auth/signout', async (route) => {
+      await context.clearCookies();
+      await page.route('**/api/auth/session', (r) => r.fulfill({ json: {} }));
+      return route.fulfill({ json: { url: `${baseURL}/login` } });
+    });
+    await page.getByRole('button', { name: 'Menú de usuario' }).click();
+    await page.getByRole('menuitem', { name: 'Cerrar sesión' }).click();
+    await page.waitForURL('**/login**');
+    await expect.poll(stored).not.toContain('Montserrat');
   });
 
   test('pages without the personal font stay the same', async ({ page, context, baseURL }) => {

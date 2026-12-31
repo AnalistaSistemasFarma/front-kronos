@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 let save: typeof import('../appearanceSave').saveAppearance;
+let isSaving: typeof import('../appearanceSave').isSavingAppearance;
+let lastSavedFont: typeof import('../appearanceSave').lastSavedFont;
 let sent: Record<string, unknown>[];
 let answers: ((response: Response | Error) => void)[];
 
@@ -17,7 +19,7 @@ beforeEach(async () => {
     })
   );
   vi.resetModules();
-  ({ saveAppearance: save } = await import('../appearanceSave'));
+  ({ saveAppearance: save, isSavingAppearance: isSaving, lastSavedFont } = await import('../appearanceSave'));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -67,5 +69,45 @@ describe('Saves of the appearance', () => {
     answers[1](new Error('offline'));
     await second;
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('a session without an answer holds no save, and the next refresh waits for it', async () => {
+    let answerSession = () => {};
+    const stuck = vi.fn(() => new Promise<void>((resolve) => (answerSession = resolve)));
+    const next = vi.fn(async () => undefined);
+    const first = save({ uiFont: 'google:Lato' }, stuck);
+    await started(1);
+    answers[0](ok());
+    await first;
+    expect(stuck).toHaveBeenCalledTimes(1);
+
+    const second = save({ uiFont: 'google:Montserrat' }, next);
+    await started(2);
+    answers[1](ok());
+    expect(await second).toEqual({ ok: true });
+    // The answer on its way is older than this save: the page must not take it.
+    expect(isSaving()).toBe(true);
+    expect(next).not.toHaveBeenCalled();
+
+    answerSession();
+    await vi.waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+    expect(isSaving()).toBe(false);
+  });
+
+  it('remembers the last font the server kept, not a refused one', async () => {
+    expect(lastSavedFont()).toBeNull();
+    const kept = save({ uiFont: 'google:Lato' });
+    const refused = save({ uiFont: 'google:Montserrat' });
+    const palette = save({ themePalette: 'azul' });
+    await started(1);
+    answers[0](ok());
+    await kept;
+    await started(2);
+    answers[1](new Error('offline'));
+    await refused;
+    await started(3);
+    answers[2](ok());
+    await palette;
+    expect(lastSavedFont()).toBe('google:Lato');
   });
 });
