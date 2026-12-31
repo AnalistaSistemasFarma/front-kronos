@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { fitImages } from '@/lib/correo/fitImages';
 import classes from './correo.module.css';
 
 /**
@@ -30,7 +31,7 @@ img{max-width:100%;height:auto}
 blockquote{margin:0 0 0 4px;padding-left:10px;border-left:3px solid #cbd2d9;color:#52606d}
 a{color:#1c64f2}pre{white-space:pre-wrap}
 body{display:flow-root}
-</style></head><body><div class="correo-raiz">${html}</div></body></html>`;
+</style></head><body><div class="correo-raiz">${fitImages(html)}</div></body></html>`;
   }, [html, remotas]);
 
   const medir = useCallback(() => {
