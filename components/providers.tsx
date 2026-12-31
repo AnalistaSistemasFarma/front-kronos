@@ -49,11 +49,10 @@ import {
 import { runThemeTransition } from '../lib/theme/motion';
 import {
   DEFAULT_FONT_KEY,
-  FONT_STORAGE_KEY,
   isValidFontKey,
   readStoredFont,
 } from '../lib/theme/fonts';
-import { PERSONAL_FONT_PATHS, prepareFont, showFont, storePaint, type FontDetails } from '../lib/theme/fontPaint';
+import { PERSONAL_FONT_PATHS, prepareFont, showFont, storeFontKey, storePaint, type FontDetails } from '../lib/theme/fontPaint';
 
 interface ThemeContextType {
   theme: AppTheme;
@@ -156,7 +155,7 @@ function ThemeProvider({ children }: { children: ReactNode }) {
   // --font-sans en :root, y de ahí la toman el CSS propio y Mantine.
   useEffect(() => {
     if (!mounted) return;
-    localStorage.setItem(FONT_STORAGE_KEY, font);
+    storeFontKey(font);
     return showFont(visualFont, personalFont);
   }, [font, visualFont, personalFont, mounted]);
 
