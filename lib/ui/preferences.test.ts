@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PREF_BAR_AGENT,
   PREF_COMPANY_COLORS,
+  PREF_CURSOR,
   PREF_REQUEST_INDICATORS,
   isAllowedPrefKey,
   normalizeBarAgentPref,
@@ -65,5 +66,14 @@ describe('assistant of the phone bar', () => {
     for (const bad of [null, undefined, 'x', { agent: -1 }, { agent: 1.5 }, { agent: 1e12 }]) {
       expect(normalizeBarAgentPref(bad)).toEqual({ agent: 0, hintSeen: false });
     }
+  });
+});
+
+describe('cursor', () => {
+  it('stores only a known drawing and size', () => {
+    expect(isAllowedPrefKey(PREF_CURSOR)).toBe(true);
+    expect(normalizePrefValue(PREF_CURSOR, { set: 'ink', size: 'large', other: 'x' })).toBe('{"set":"ink","size":"large"}');
+    expect(normalizePrefValue(PREF_CURSOR, { set: 'url(x)', size: 9 })).toBe('{"set":"original","size":"normal"}');
+    for (const bad of [null, 'ink', ['ink']]) expect(normalizePrefValue(PREF_CURSOR, bad)).toBeNull();
   });
 });
