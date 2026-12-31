@@ -5,20 +5,24 @@ import { notFound, talkFailure } from '../../../../lib/agent-talks/http';
 import { readOrg, saveOrg } from '../../../../lib/agent-talks/org-store';
 import { TOPICS, topicLabel, validatePermission } from '../../../../lib/agent-talks/rules';
 import { noticesInstalled } from '../../../../lib/agent-talks/notices';
-import { listReports, readReportText } from '../../../../lib/agent-talks/report-store';
+import { listReports, readReportExcerpts, readReportText } from '../../../../lib/agent-talks/report-store';
 import { reportTopicLabel } from '../../../../lib/agent-talks/reports';
 import { talkSettings, type TalkSettings } from '../../../../lib/agent-talks/settings';
-import { activeAgents, listPermissions, listQuestions, readTexts, savePermission } from '../../../../lib/agent-talks/store';
+import { activeAgents, listPermissions, listQuestions, readExcerpts, readTexts, savePermission } from '../../../../lib/agent-talks/store';
 
 export const dynamic = 'force-dynamic';
 
 interface Administrator { user: { id: string; email: string }; settings: TalkSettings }
 const canEdit = (who: Administrator) => who.settings.editors.includes(who.user.id);
+const canRead = (who: Administrator) => who.settings.readers.includes(who.user.id);
+/** The reading was not recorded: the list goes out without the texts. */
+const noTexts = (error: unknown) => void console.error('[chat] talks excerpts:', error);
 
 /**
  * Who can ask whom, and the audit. Administrators only. The changes and the texts have their own shorter lists of people.
  *
  * GET ?before=120&beforeReport=9 → { agents[], topics[], companies[], permissions[], questions[], reports[], canReadTexts, canEdit, timeoutSeconds }
+ * GET ?texts=1 → for a reader of texts, each question and report has also `excerpt`; recorded once. The page asks for it only when it shows the list
  * GET ?org=1 → the organization chart: { agents[], bosses, lines[], topics[], history[], version, canEdit }
  * POST { action: "permission", from, to | null, blocked, allTopics, topics[], maxPerDay, endsAt, confirmed }
  * POST { action: "org-save", bosses[], lines[], version, confirmed }   all the changes or none; 409 when another person saved first
@@ -42,11 +46,14 @@ export async function GET(request: Request) {
   try {
     if (query.get('org') === '1') return jsonNoStore({ ...(await readOrg(who.settings)), canEdit: canEdit(who) });
     const [agents, permissions, questions, reports] = await Promise.all([activeAgents(), listPermissions(), listQuestions(before('before')), listReports(before('beforeReport'), await noticesInstalled())]);
+    // Another person never gets here, so no text leaves the database.
+    const withTexts = query.get('texts') === '1' && canRead(who);
+    const [asked, told] = withTexts ? await Promise.all([readExcerpts(questions.map((q) => q.id), who.user.email).catch(noTexts), readReportExcerpts(reports.map((r) => r.id), who.user.id).catch(noTexts)]) : [];
     return jsonNoStore({
       agents: agents.map(({ code, name, avatarUrl, avatarAt }) => ({ code, name, avatarUrl: avatarUrl ?? null, avatarVersion: avatarAt ? new Date(avatarAt).getTime() : null, canReceive: !who.settings.protectedAgents.includes(code.toLowerCase()) })),
       topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })), companies: instanceCompanies(), permissions,
-      questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic) })),
-      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic) })), canReadTexts: who.settings.readers.includes(who.user.id), canEdit: canEdit(who), timeoutSeconds: who.settings.timeoutSeconds,
+      questions: questions.map((q) => ({ ...q, topicLabel: topicLabel(q.topic), excerpt: asked?.get(q.id) })),
+      reports: reports.map((r) => ({ ...r, topicLabel: reportTopicLabel(r.topic), excerpt: told?.get(r.id) })), canReadTexts: canRead(who), canEdit: canEdit(who), timeoutSeconds: who.settings.timeoutSeconds,
     });
   } catch (error) {
     return talkFailure(error);
@@ -59,7 +66,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   try {
     if (body?.action === 'texts' || body?.action === 'report-text') {
-      if (!who.settings.readers.includes(who.user.id)) return forbidden('Usted no puede leer estos textos.');
+      if (!canRead(who)) return forbidden('Usted no puede leer estos textos.');
       const id = Number(body.id);
       const known = Number.isSafeInteger(id) && id > 0;
       const texts = !known ? null : body.action === 'texts' ? await readTexts(id, who.user.email) : await readReportText(id, who.user.id, await noticesInstalled());

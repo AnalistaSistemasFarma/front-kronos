@@ -18,19 +18,25 @@ async function signIn(context: BrowserContext, baseURL: string) {
   await context.addCookies([{ name: 'next-auth.session-token', value: token, domain: new URL(baseURL).hostname, path: '/', httpOnly: true, sameSite: 'Lax' }]);
 }
 
-async function simulate(page: Page, canEdit = true) {
+const PAIR = { from: 'lead', to: 'demo', fromName: 'Agente guía', toName: 'Agente demo', person: 'Admin', at: '2026-12-30T15:00:00.000Z' };
+const QUESTION = { ...PAIR, id: 7, topic: 'requests', topicLabel: 'Solicitudes y casos', company: 'GSS', route: 'direct', status: 'answered', result: null, decision: null, decidedBy: null, decidedAt: null, seconds: 20 };
+const TEXTS = { question: 'Pregunta completa de la prueba, con todo su texto.', answer: 'Respuesta completa de la prueba.', textUntil: '2027-03-30T15:00:00.000Z' };
+
+async function simulate(page: Page, canEdit = true, canReadTexts = false) {
   const saved: Array<Record<string, unknown>> = [];
   await page.route('**/api/auth/session', (r) => r.fulfill({ json: { user: ADMIN, expires: '2099-01-01T00:00:00Z' } }));
   await page.route('**/api/chat/talks**', async (r) => {
     if (r.request().method() === 'POST') {
       saved.push(r.request().postDataJSON());
+      if (r.request().postDataJSON().action === 'texts') return r.fulfill({ json: TEXTS });
       return r.fulfill({ json: { ok: true, saved: r.request().postDataJSON() } });
     }
     if (r.request().url().includes('org=1')) {
       return r.fulfill({ json: { agents: AGENTS, bosses: { demo: 'lead' }, lines: [LINE, ONE_WAY, OTHER_WAY], blocked: [{ from: 'lead', to: 'other' }], topics: TOPICS, history: [], version: 'v1', canEdit } });
     }
     const permission = { ...LINE, fromName: 'Agente guía', toName: 'Agente demo', blocked: false, today: 0, lastUse: null, changedBy: 'Admin', changedAt: '2026-12-30T18:00:00.000Z' };
-    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [], reports: [], canReadTexts: false, canEdit, timeoutSeconds: 180 } });
+    const excerpt = canReadTexts && r.request().url().includes('texts=1') ? { text: '¿Cuántas solicitudes hay?', answer: 'Hay tres.' } : undefined;
+    return r.fulfill({ json: { agents: AGENTS, topics: TOPICS, companies: ['OLP'], permissions: [permission], questions: [{ ...QUESTION, excerpt }], reports: [], canReadTexts, canEdit, timeoutSeconds: 180 } });
   });
   return saved;
 }
@@ -139,6 +145,46 @@ test.describe('Agent org chart', () => {
     expect(saved[0]).toMatchObject({ before: { blocked: false } });
     expect(saved[1]).toMatchObject({ blocked: false, before: { blocked: true } });
     await expect(page.getByRole('tab', { name: 'Permisos' })).toBeVisible();
+  });
+
+  test('phone: a reader sees the question in the list, and the complete text when it opens', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page, true, true);
+    await page.goto('/process/chat/controls/talks');
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const row = page.getByTestId('talks-row-question-7');
+    await expect(row).toContainText('¿Cuántas solicitudes hay?');
+    await expect(row).toContainText('Hay tres.');
+    await expect(row).toContainText('Agente guía → Agente demo. Solicitudes y casos. GSS');
+    // The tabs stay in one line, and the words of each one keep their margin.
+    for (const width of [375, 390, 430]) {
+      await page.setViewportSize({ width, height: 844 });
+      const tabs = await page.getByRole('tab').evaluateAll((all) => all.map((t) => ({ top: t.getBoundingClientRect().top, fits: t.scrollWidth <= t.clientWidth && parseFloat(getComputedStyle(t).paddingRight) >= 8 })));
+      expect(tabs.every((t) => t.fits && t.top === tabs[0].top), `${width}px`).toBe(true);
+    }
+    expect(sent).toHaveLength(0);
+    await row.click();
+    await expect(page.getByText(TEXTS.question)).toBeVisible();
+    await expect(page.getByText(TEXTS.answer)).toBeVisible();
+    await expect(page.getByText('Su lectura quedó registrada.')).toBeVisible();
+    expect(sent).toEqual([{ action: 'texts', id: 7 }]);
+  });
+
+  test('phone: another person keeps the row without texts', async ({ page, context, baseURL }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context, baseURL!);
+    const sent = await simulate(page);
+    const asked: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('texts=1')) asked.push(r.url()); });
+    await page.goto('/process/chat/controls/talks');
+    await page.getByRole('tab', { name: 'Conversaciones' }).click();
+    const row = page.getByTestId('talks-row-question-7');
+    await expect(row).toContainText('Agente guía preguntó a Agente demo');
+    await row.click();
+    await expect(page.getByText('Usted no está en la lista de personas que pueden leer')).toBeVisible();
+    expect(sent).toHaveLength(0);
+    expect(asked).toHaveLength(0);
   });
 
   test('a person who cannot configure only reads', async ({ page, context, baseURL }) => {

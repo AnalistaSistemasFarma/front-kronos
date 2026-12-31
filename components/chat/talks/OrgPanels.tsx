@@ -178,12 +178,12 @@ export function LinePanel({ screen, a, b }: { screen: OrgScreen; a: string; b: s
       <Summary screen={screen} a={a} b={b} />
       <fieldset className={css.plain}>
         <legend>Quién le pregunta a quién</legend>
+        {closed.length > 0 && <p className={css.note}>{listed(closed.map(nameOf))} no {closed.length > 1 ? 'reciben' : 'recibe'} preguntas. Los demás agentes le envían reportes.</p>}
         {option('ab', canAsk(nameOf(a), nameOf(b)), !screen.agentOf(b).canReceive)}
         {option('ba', canAsk(nameOf(b), nameOf(a)), !screen.agentOf(a).canReceive)}
         {option('both', 'Los dos pueden preguntarse', closed.length > 0)}
         {option('none', 'Sin línea. No se comunican')}
       </fieldset>
-      {closed.length > 0 && <p className={css.note}>{listed(closed.map(nameOf))} no {closed.length > 1 ? 'reciben' : 'recibe'} preguntas. Los demás agentes le envían reportes.</p>}
       {lines.map((l) => <BlockNote key={l.from} screen={screen} from={l.from} to={l.to} />)}
       {line && (
         <>

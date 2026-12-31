@@ -12,7 +12,7 @@ export interface TalkPermission {
   blocked: boolean; allTopics: boolean; topics: TopicGrant[]; maxPerDay: number; endsAt: string | null;
   changedBy: string; changedAt: string; lastUse: string | null; today: number;
 }
-interface ExchangeBase { id: number; from: string; fromName: string; to: string; toName: string; person: string | null; topic: string | null; topicLabel: string; company: string | null; status: string; result: string | null; at: string }
+interface ExchangeBase { id: number; from: string; fromName: string; to: string; toName: string; person: string | null; topic: string | null; topicLabel: string; company: string | null; status: string; result: string | null; at: string; /** Only for a reader of texts, and only while the text exists. */ excerpt?: { text: string; answer: string | null } }
 export interface TalkQuestion extends ExchangeBase { route: string | null; seconds: number | null; decision: string | null; decidedBy: string | null; decidedAt: string | null }
 export interface TalkReport extends ExchangeBase { urgent: boolean; told: number; toldAt: string | null; seenAt: string | null }
 export type Exchange = ({ kind: 'question' } & TalkQuestion) | ({ kind: 'report' } & TalkReport);
@@ -255,7 +255,7 @@ export function exchangeGroups(all: Exchange[], filter: { search: string; result
   return groups;
 }
 
-export function exchangeNotes(e: Exchange): Note[] {
+function stateNotes(e: Exchange): Note[] {
   const notes: Note[] = [];
   if (e.kind === 'report') {
     notes.push({ text: 'Reporte.' });
@@ -267,7 +267,17 @@ export function exchangeNotes(e: Exchange): Note[] {
   if (e.status === 'expired') notes.push({ text: 'Vencida.', tone: 'late' });
   if (e.status === 'waiting') notes.push({ text: 'Esperando autorización.', tone: 'risk' });
   if (e.status === 'pending' || e.status === 'claimed' || e.status === 'working') notes.push({ text: 'En curso.' });
-  return [...notes, { text: e.topicLabel }];
+  return notes;
+}
+export const exchangeNotes = (e: Exchange): Note[] => (e.result === 'topic' ? stateNotes(e) : [...stateNotes(e), { text: e.topicLabel }]);
+
+/** What a row of the list says. With a text, the text goes first and `about` says who and what. Without it, `about` is null. */
+export function exchangeRow(e: Exchange, label: (code: string) => string): { title: string; notes: Note[]; about: string | null } {
+  if (!e.excerpt) return { title: exchangeTitle(e), notes: exchangeNotes(e), about: null };
+  return {
+    title: e.excerpt.text, notes: e.excerpt.answer ? [{ text: e.excerpt.answer }] : stateNotes(e),
+    about: [`${e.fromName} → ${e.toName}`, e.topicLabel, e.company && label(e.company)].filter(Boolean).join('. '),
+  };
 }
 
 const waitText = (seconds: number) => {
