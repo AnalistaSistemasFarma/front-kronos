@@ -21,24 +21,11 @@ const choose = async (page: Page, root: Locator, label: string, option: string |
   await page.getByRole('option', { name: option }).click();
 };
 
+/** Since 2026-12-30 the computer opens the same form as the phone, in a window; only the fields look like a computer. */
 async function desktop(page: Page, linked: boolean): Promise<Form> {
   if (!linked) await page.getByRole('button', { name: 'Crear Nueva Solicitud' }).click();
-  const root = page.getByRole('dialog');
-  return {
-    root,
-    process: async (category, name) => {
-      await choose(page, root, 'Categoría', category);
-      await choose(page, root, 'Proceso', new RegExp(`^${name}`));
-    },
-    yes: (label) => choose(page, root, label, 'Sí'),
-    attach: async (label, file) => {
-      const inputs = root.locator('input[type=file][multiple]');
-      const zone = label === 'free' ? inputs.last() : root.locator('div', { has: page.getByText(label, { exact: true }) }).last().locator('xpath=ancestor::div[.//input[@type="file"]][1]//input[@type="file"]').first();
-      await zone.setInputFiles(file);
-    },
-    link: (url) => root.getByPlaceholder('URL (Opcional)...').fill(url),
-    submit: () => root.getByRole('button', { name: 'Crear Solicitud' }).click(),
-  };
+  const form = await phone(page, true);
+  return { ...form, yes: (label) => choose(page, form.root, label, 'Sí') };
 }
 
 async function phone(page: Page, linked: boolean): Promise<Form> {
