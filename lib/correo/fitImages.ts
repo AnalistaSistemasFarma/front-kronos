@@ -6,7 +6,9 @@
  * The limit of the author is kept, but never above the available width, and the shape is kept too.
  */
 const IMG_TAG = /<img\b[^>]*>/gi;
-const PIXELS = /^(\d+(?:\.\d+)?)(?:px)?$/i;
+const LENGTH = /^(\d{0,6}(?:\.\d{1,8})?)(px|pt|pc|in|cm|mm)?$/i;
+/** Word and Outlook write sizes in points or inches. */
+const UNIT_PIXELS: Record<string, number> = { px: 1, pt: 96 / 72, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 };
 
 type Declaration = [name: string, value: string];
 
@@ -21,8 +23,9 @@ function declarations(style: string): Declaration[] {
 }
 
 function pixels(value: string | undefined): number | null {
-  const n = Number(PIXELS.exec((value ?? '').replace(/!important/i, '').trim())?.[1]);
-  return n > 0 ? n : null;
+  const match = LENGTH.exec((value ?? '').replace(/!important/i, '').trim());
+  const n = Number(match?.[1]) * UNIT_PIXELS[match?.[2]?.toLowerCase() ?? 'px'];
+  return n > 0 ? Math.round(n * 1000) / 1000 : null;
 }
 
 function fitImage(tag: string): string {
