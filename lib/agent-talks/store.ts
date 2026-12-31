@@ -22,6 +22,11 @@ export const iso = (column: string) => `CONVERT(varchar(23), ${column}, 126) + '
 export const TODAY = 'DATEADD(HOUR, 5, CAST(CAST(DATEADD(HOUR, -5, SYSUTCDATETIME()) AS DATE) AS DATETIME2(3)))';
 const LEASE_SECONDS = 20;
 const MAX_ATTEMPTS = 3;
+/** Refused tries have their own limits, for one message and for one day, over every agent that is asked. They never use the ones of a permission. */
+export const MAX_REFUSED_PER_MESSAGE = 5;
+export const MAX_REFUSED_PER_DAY = 30;
+/** Refused before it left. An agent that is not connected had the permission, so that question counts as a permitted one. */
+const REFUSED_TRY = "(route = 'none' AND COALESCE(result, '') <> 'not-connected')";
 /** An agent is connected when it asked for its questions a short time ago. One call lasts 25 s at most. */
 const PRESENT_SECONDS = 90;
 const PRESENCE_WRITE_SECONDS = 30;
@@ -204,6 +209,16 @@ async function isConnected(request: Request, idAgent: number): Promise<boolean> 
   return r.recordset[0]?.connected === 1;
 }
 
+/** A stopped try is not recorded. The text does not say why, so it teaches nothing about the permissions. */
+async function requireTriesLeft(request: Request, idFrom: number, idMessage: number): Promise<void> {
+  const r = await request().input('from', sql.Int, idFrom).input('message', sql.Int, idMessage).query<{ day: number; message: number }>(`
+    SELECT COUNT(CASE WHEN created_at >= ${TODAY} THEN 1 END) AS day, COUNT(CASE WHEN id_message = @message THEN 1 END) AS message
+    FROM dbo.agent_talk_request AS refused_tries
+    WHERE id_from = @from AND ${REFUSED_TRY} AND (created_at >= ${TODAY} OR id_message = @message);`);
+  const used = r.recordset[0];
+  if (used.day >= MAX_REFUSED_PER_DAY || used.message >= MAX_REFUSED_PER_MESSAGE) throw new TalkError('Se alcanzó el límite de preguntas. Intente después.', 429);
+}
+
 /** Records one question and decides its way. The same key and the same question give the same row. */
 export async function createQuestion({ ask, from, to, person, refusal }: AskInput, settings: TalkSettings): Promise<TalkResult> {
   const hash = questionHash(ask);
@@ -224,18 +239,19 @@ export async function createQuestion({ ask, from, to, person, refusal }: AskInpu
 
     const { general, pair, now } = await permissionsOf(request, from, to, settings);
     const limits = limitsOf(general, pair, ask.topic, ask.company, now);
+    const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
+    if (route !== 'direct') await requireTriesLeft(request, from, ask.idMessage);
     const used = await request().input('from', sql.Int, from).input('to', sql.Int, to).input('message', sql.Int, ask.idMessage)
       .query<{ agent: number; pair: number; message: number }>(`
         SELECT COUNT(*) AS agent, COALESCE(SUM(CASE WHEN id_to = @to THEN 1 ELSE 0 END), 0) AS pair,
-          (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message) AS message
+          (SELECT COUNT(*) FROM dbo.agent_talk_request WHERE id_from = @from AND id_message = @message AND NOT ${REFUSED_TRY}) AS message
         FROM dbo.agent_talk_request
-        WHERE id_from = @from AND created_at >= ${TODAY};`);
+        WHERE id_from = @from AND created_at >= ${TODAY} AND NOT ${REFUSED_TRY};`);
     // A general permission exists to consult several agents for one message.
     const perMessage = limits.some((limit) => limit.scope === 'agent') ? settings.generalPerMessage : MAX_PER_MESSAGE;
     if (used.recordset[0].message >= perMessage) throw new TalkError(`Un mensaje permite ${perMessage} preguntas a otros agentes.`, 429);
     if (limits.some((limit) => used.recordset[0][limit.scope] >= limit.perDay)) throw new TalkError('Se alcanzó el límite diario de preguntas.', 429);
 
-    const route = refusal ? 'none' : routeOf(general, pair, ask.topic, ask.company, now);
     let result = refusal ?? (route === 'direct' ? null : route);
     // It says so at once: nobody waits for the answer of an agent that does not read its questions.
     if (route === 'direct' && !(await isConnected(request, to))) result = 'not-connected';
@@ -306,7 +322,7 @@ export async function claimQuestion(idTo: number, settings: TalkSettings): Promi
       FROM dbo.agent f CROSS JOIN dbo.agent t WHERE f.id_agent = @from AND t.id_agent = @to AND f.is_active = 1;`);
     const { general, pair, now } = await permissionsOf(request, x.id_from, idTo, settings);
     const route = routeOf(general, pair, x.topic, x.company, now);
-    const refused = refusedNow(x.route, route) ? 'blocked' : !names.recordset[0]?.active || !x.question ? 'person' : null;
+    const refused = refusedNow(x.route, x.topic, route) ? route : !names.recordset[0]?.active || !x.question ? 'person' : null;
     if (refused) {
       await finishQuestion(idTo, Number(x.id), x.token, { refused }, settings);
       return null;
@@ -336,23 +352,25 @@ export async function acknowledgeQuestion(idTo: number, id: number, token: strin
 
 export type Outcome = { answer: string } | { refused: string } | { failed: true };
 
-/** Whether the permission of this question ended or changed while the agent worked. The rule is the one of the delivery. */
-async function lostPermission(request: Request, idTo: number, id: number, settings: TalkSettings): Promise<boolean> {
+/** Why this question lost its permission while the agent worked, or null. The rule is the one of the delivery. */
+async function lostPermission(request: Request, idTo: number, id: number, settings: TalkSettings): Promise<Route | null> {
   const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).query<{ asker: number; topic: string; company: string | null; route: string }>(
     'SELECT id_from AS asker, topic, company, route FROM dbo.agent_talk_request WHERE id_request = @id AND id_to = @to;');
   const x = r.recordset[0];
-  if (!x) return false;
+  if (!x) return null;
   const { general, pair, now } = await permissionsOf(request, x.asker, idTo, settings);
-  return refusedNow(x.route, routeOf(general, pair, x.topic, x.company, now));
+  const route = routeOf(general, pair, x.topic, x.company, now);
+  return refusedNow(x.route, x.topic, route) ? route : null;
 }
 
-/** A question of an older card that a person authorized stays authorized while the pair has a live permission. */
-const refusedNow = (asked: string, now: Route) => now === 'blocked' || (asked === 'direct' && now !== 'direct');
+/** A question of an older card that a person authorized stays authorized while the pair has a live permission. A card never opens an explicit topic. */
+const refusedNow = (asked: string, topic: string, now: Route) => now === 'blocked' || (now !== 'direct' && (asked === 'direct' || isExplicit(topic)));
 
 /** The same token again gives true: the agent did not receive the first confirmation. */
 export async function finishQuestion(idTo: number, id: number, token: string, given: Outcome, settings: TalkSettings): Promise<boolean> {
   return run(async (request) => {
-    const outcome: Outcome = 'answer' in given && (await lostPermission(request, idTo, id, settings)) ? { refused: 'blocked' } : given;
+    const lost = 'answer' in given ? await lostPermission(request, idTo, id, settings) : null;
+    const outcome: Outcome = lost ? { refused: lost } : given;
     const status = 'answer' in outcome ? 'answered' : 'refused' in outcome ? 'refused' : 'failed';
     const r = await request().input('to', sql.Int, idTo).input('id', sql.BigInt, id).input('token', sql.VarChar(36), token).input('status', sql.VarChar(10), status)
       .input('result', sql.VarChar(20), 'refused' in outcome ? outcome.refused : status === 'failed' ? 'error' : null)
@@ -468,7 +486,7 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
     if (cardHash(idCard, await questionsOf(request, idCard)) !== hash) throw new TalkError('Llegaron más preguntas. Revíselas y decida de nuevo.', 409);
     const { general, pair, now } = await permissionsOf(request, card.id_from, card.id_to, settings);
     const closed = settings.protectedAgents.includes(String(card.to_code).toLowerCase());
-    if (choice !== 'no' && (closed || routeOf(general, pair, card.topic, card.company, now) === 'blocked')) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
+    if (choice !== 'no' && (closed || refusedNow('card', card.topic, routeOf(general, pair, card.topic, card.company, now)))) throw new TalkError('Un administrador bloqueó estas preguntas o el permiso terminó.', 409);
     if (choice === 'always') {
       if (!canAlways(pair, now)) throw new TalkError('Solo un administrador puede permitir siempre las preguntas de este agente. Puede responder esta vez.', 409);
       await writePermission(request, card.id_from, card.id_to, withTopic(pair, card.topic, card.company), actor, idCard);
