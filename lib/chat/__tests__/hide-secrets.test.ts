@@ -30,7 +30,14 @@ describe('hideSecrets', () => {
     ['Datos:\n- clave del portal es Azul2026', 'Datos:\n- clave del portal es [dato reservado]'],
     ['Datos:\n1. clave del portal es Azul2026', 'Datos:\n1. clave del portal es [dato reservado]'],
     ['usuario y clave del portal: ana Azul2026, clave del wifi es Azul2027', 'usuario y clave del portal: ana Azul2026, clave del wifi es [dato reservado]'],
-    ...['la', 'su', 'mi', 'tu', 'una', 'esta', 'nueva', 'las', 'sus', 'nuevas', 'usuario y', 'usuario o', 'acceso:'].map((before) => [`Use ${before} clave del portal es Azul2026`, `Use ${before} clave del portal es [dato reservado]`]),
+    ...['la', 'su', 'mi', 'tu', 'una', 'esta', 'nueva', 'las', 'sus', 'nuevas', 'usuario y', 'usuario o', 'acceso:', 'esa', 'nuestra', 'otra', 'misma', 'cada', 'de', 'con', '🔑', '⚠️', '→'].map((before) => [`Use ${before} clave del portal es Azul2026`, `Use ${before} clave del portal es [dato reservado]`]),
+    ['La contraseña del portal es $2026', 'La contraseña del portal es [dato reservado]'],
+    ['Le envío clave del portal: Azul2026', 'Le envío clave del portal: [dato reservado]'],
+    ['usuario ana clave: Azul2026', 'usuario ana clave: [dato reservado]'],
+    ['usuario ana clave: $2026', 'usuario ana clave: [dato reservado]'],
+    ['la clave: $1.500.000', 'la clave: [dato reservado]'],
+    ['El indicador clave de la contraseña del portal es Azul2026', 'El indicador clave de la contraseña del portal es [dato reservado]'],
+    [`La clave del portal es FR-${'1'.repeat(80)}`, 'La clave del portal es [dato reservado]'],
     ['API_KEY=abcdef', 'API_KEY=[dato reservado]'],
   ])('hides the value: %s', (text, expected) => {
     expect(hideSecrets(text)).toBe(expected);
@@ -49,6 +56,12 @@ describe('hideSecrets', () => {
     'El indicador clave de ventas es 12.500 unidades',
     'La meta clave del trimestre es $1.500.000',
     'La persona clave del proyecto es ana.perez@gss.co',
+    'El indicador clave: 12.500 unidades',
+    'Meta clave: $1.500.000',
+    'La persona clave: ana.perez@gss.co',
+    'La persona clave del proyecto: ana.perez@gss.co',
+    'El indicador clave de ventas es A2026 según la tabla: ver anexo',
+    'La clave del trimestre es 1500 unidades',
     'La palabra-clave de la campaña es Azul2026',
     'La clave del negocio es $1.500.000.',
     'La clave del trimestre es COP1.500.000',
@@ -74,5 +87,13 @@ describe('hideSecrets', () => {
     const start = performance.now();
     hideSecrets(text);
     expect(performance.now() - start).toBeLessThan(1500);
+  });
+  it.each(['la clave a es $1', 'la clave a es 1', 'la clave a es FR-', 'la clave: $1', 'meta clave: $1', 'meta clave: a@a', 'la clave del documento es a', 'el pin a es 1-1'].flatMap((start) => (
+    ['.', ',', '1', '-', '.1', '-1', ')'].map((piece) => [start, piece])
+  )))('reads a long value in linear time: %s + %s', (start, piece) => {
+    const text = `${start}${piece.repeat(Math.ceil(200_000 / piece.length))}x`;
+    const begin = performance.now();
+    hideSecrets(text);
+    expect(performance.now() - begin).toBeLessThan(1500);
   });
 });
