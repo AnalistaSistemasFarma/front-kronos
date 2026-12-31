@@ -71,6 +71,34 @@ describe('hasPersonalData: what belongs to a named person', () => {
     expect(performance.now() - start).toBeLessThan(2500);
   });
 
+  it.each([
+    '**Paciente:** **Pedro Quintero**',
+    'Contrato de **Pedro Quintero** por $4.200.000',
+    'Terminación del contrato de **Pedro Quintero**',
+    'Acoso laboral contra **Pedro Quintero**',
+    '**Pedro Quintero**: 1018456789',
+    '| **Pedro Quintero** | 1018456789 |',
+    '| Nombre | Número | Área |\n|---|---|---|\n| Pedro Quintero | 79456123 | Compras |',
+    'Pedro Quintero, paciente de oncología',
+    'Pedro Quintero es paciente de la clínica',
+    '| Empleado | Valor |\n|---|---|\n| Pedro Quintero | 4.200.000 |',
+  ])('closes Markdown names, identity columns and patients named first: %j', (text) => {
+    expect(hasPersonalData(text)).toBe(true);
+  });
+
+  it.each([
+    '| Responsable | Total |\n|---|---|\n| Luis Gómez | 4.500.000 |',
+    '| Nombre del cliente | Total |\n|---|---|\n| Luis Gómez | 4.500.000 |',
+    '| Top vendedores | Ventas |\n|---|---|\n| Luis Gómez | 145.000.000 |',
+    '| Orden | Solicitante | Total |\n|---|---|---|\n| 308 | Luis Gómez | 4.500.000 |',
+    '| Número de factura | Aprobó |\n|---|---|\n| 4500123 | Luis Gómez |',
+    '| Responsable | Unidades |\n|---|---|\n| Luis Gómez | 12.000 |',
+    'Líder de seguridad del paciente: Luis Gómez',
+    'Informe de Luis Gómez (20261230)',
+  ])('leaves business tables, safety roles and compact dates open: %j', (text) => {
+    expect(hasPersonalData(text)).toBe(false);
+  });
+
   it('stays fast with a very wide header over many rows', () => {
     const start = performance.now();
     hasPersonalData(`${'a|'.repeat(50_000)}\n${'|\n'.repeat(50_000)}`);

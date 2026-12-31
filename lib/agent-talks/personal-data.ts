@@ -285,12 +285,17 @@ const TITLE = String.raw`(?:(?:el|la|un|una) )?(?:(?:sr|sra|srta|dr|dra)\.? |(?:
 const PATIENT = every(String.raw`\b(?:pacientes?|pte|pcte)\b[\s:.,(\-–|"*_]{0,4}${TITLE}`);
 /** Customer service is also the name of an area, and a person of the area can approve a purchase. */
 const PATIENT_AREA = 'atencion al ';
+/** "Lider de seguridad del paciente: Juan Perez" gives the person of the area. */
+const PATIENT_SAFETY = 'seguridad del ';
+/** The person goes first: "Juan Perez, paciente de oncologia", "Juan Perez es paciente de Bayer". */
+const IS_PATIENT = every(String.raw`(?:, ?| es (?:un |una )?| \()pacientes?\b`);
 const APPROVED = pattern('^ aprobo (?:la compra|el pedido|el descuento|el precio|el cupo)\\b');
 const HARASSED = every(`\\bacoso (?:laboral |sexual )?(?:en contra de|por parte de|contra|hacia|por|del|de|al|a) ${TITLE}`);
 const DISMISSED = every(`\\bterminacion (?:unilateral )?(?:del|de) contrato (?:laboral |de trabajo )?(?:del|de|con|al|a) ${TITLE}`);
 /** With an amount near the person. */
 const AGREED = every(`\\b(?:contratos? (?:laboral |de trabajo |de prestacion de servicios )?|prestamos? )(?:del|de|con|para|al|a) ${TITLE}`);
 
+const COMPACT_DATE = /^20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
 /** A number just after a person. */
 const LOOSE_NUMBER = every(String.raw`([ ,(:\-–|]{1,4})(?:identificad[oa] con (?:el )?(?:numero |no\.? )?)?(\d{1,3}(?:[.,']\d{3}){2,3}|\d{7,10})(?![\d%]| ?(?:%|pesos|cop\b|unidades))`);
 /** The number is of the document that comes just before the person: "factura de Luis Gomez 71345678". */
@@ -299,7 +304,14 @@ const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|so
 const AMOUNT_CELL = pattern(String.raw`^(?:\$|cop)? ?(?:\d{1,3}(?:[.,']\d{3})+(?:[.,]\d{1,2})?|\d{6,9})(?: cop)?$`, 'i');
 const PATIENT_COLUMN = pattern('\\bpacientes?\\b', 'i');
 /** With one of these columns the amounts are of the business. */
-const BUSINESS_COLUMN = pattern('^(?:vendedor|cliente|proveedor|comprador)', 'i');
+const BUSINESS_COLUMN = pattern(
+  '^(?:(?:nombres? (?:del? )?|top )?(?:vendedor|cliente|proveedor|comprador)|responsable|solicitante|solicit[oó]|asesor|ejecutiv|representante|aprobador|aprob[oó]|cread|tercero|raz[oó]n social|empleado de ventas)',
+  'i',
+);
+/** The number of the row is the number of a document. */
+const DOCUMENT_COLUMN = pattern('^(?:n(?:[uú]mero|ro|o)?[.°º]? (?:de )?)?(?:la )?(?:orden|oc|op|pedido|factura|solicitud|caso|ticket|remisi[oó]n|entrega|cotizaci[oó]n|oferta|radicado|gu[ií]a)\\b', 'i');
+const NUMBER_COLUMN = /^(?:n[uú]mero|n(?:ro|o)?[.°º]?|id|doc(?:umento)?|c\.? ?c\.?|)$/i;
+const NUMBER_CELL = /^\d{7,10}$/;
 const ROW_NUMBER = /^\d{1,3}$/;
 
 /** The words of the name that starts exactly here. Without a known first name, two capitalized words are enough for a patient. */
@@ -318,9 +330,13 @@ function namesPatient(text: Reading): boolean {
   return text.find(PATIENT).some((m) => {
     const name = nameAt(text, endOf(m), !m[0].startsWith('pacientes'));
     if (name.length === 0) return false;
+    if (m[0].includes(':') && text.folded.endsWith(PATIENT_SAFETY, m.index)) return false;
     const area = text.folded.endsWith(PATIENT_AREA, m.index);
     const { end } = text.words[name[name.length - 1]];
     return !(area && APPROVED.test(text.folded.slice(end, end + 40)));
+  }) || text.find(IS_PATIENT).some((m) => {
+    const last = text.at(m.index) - 1;
+    return last >= 0 && text.name(last) && text.words[last].end === m.index;
   });
 }
 
@@ -333,7 +349,7 @@ function agreedWithPerson(text: Reading, m: Found): boolean {
 function numberOfPerson(text: Reading, m: Found): boolean {
   let i = text.at(m.index) - 1;
   const [, gap, number] = m;
-  if (i < 0 || !text.name(i) || text.words[i].end !== m.index || !ofAPerson(number) || number.endsWith('000')) return false;
+  if (i < 0 || !text.name(i) || text.words[i].end !== m.index || !ofAPerson(number) || number.endsWith('000') || COMPACT_DATE.test(number)) return false;
   // After these signs a short number with separators is an amount.
   if (/[:|–-]/.test(gap) && number.replace(/\D/g, '').length < 10 && (gap.includes('|') || /\D/.test(number))) return false;
   while (i > 0 && text.name(i - 1) && text.words[i].start === text.words[i - 1].end + 1) i -= 1;
@@ -363,16 +379,22 @@ function tableOfPeople(raw: string): boolean {
     } else if (patients >= 0 && isOnlyName(cells[patients] ?? '')) {
       return true;
     }
+    if (cells.some((cell, column) => /\d/.test(cell) && DOCUMENT_COLUMN.test(header![column] ?? ''))) continue;
+    const named = cells.findIndex((cell) => isOnlyName(cell));
+    if (named < 0 || BUSINESS_COLUMN.test(header[named] ?? '')) continue;
+    if (cells.some((cell, column) => cell && NUMBER_CELL.test(cell) && ofAPerson(cell) && NUMBER_COLUMN.test(header![column] ?? ''))) return true;
     const filled = cells.flatMap((cell, column) => (cell && !ROW_NUMBER.test(cell) ? [{ cell, column }] : []));
     if (filled.length !== 2 || !filled.some((c) => AMOUNT_CELL.test(c.cell))) continue;
-    const person = filled.find((c) => isOnlyName(c.cell));
-    if (person && !BUSINESS_COLUMN.test(header[person.column] ?? '')) return true;
+    if (filled.some((c) => c.column === named)) return true;
   }
   return false;
 }
 
 export function hasPersonalData(raw: string): boolean {
   const text = new Reading(raw);
+  // Agents answer in Markdown: the marks around a name do not separate it from its label.
+  const unmarked = raw.replace(/[*`]|\b_|_\b/g, '');
+  const plain = unmarked === raw ? text : new Reading(unmarked);
   const { folded } = text;
   return (
     ALWAYS.some((p) => p.test(folded)) ||
@@ -386,10 +408,10 @@ export function hasPersonalData(raw: string): boolean {
     text.find(PAYS).some((m) => isPaid(text, m)) ||
     text.find(LIVES).some((m) => ADDRESS.test(folded.slice(endOf(m), endOf(m) + 40)) || text.before(m.index).some((i) => text.name(i))) ||
     text.find(LINKED).some((m) => isLinked(text, m)) ||
-    namesPatient(text) ||
-    [HARASSED, DISMISSED].some((p) => text.find(p).some((m) => nameAt(text, endOf(m)).length > 0)) ||
-    text.find(AGREED).some((m) => agreedWithPerson(text, m)) ||
-    text.find(LOOSE_NUMBER).some((m) => numberOfPerson(text, m)) ||
+    namesPatient(plain) ||
+    [HARASSED, DISMISSED].some((p) => plain.find(p).some((m) => nameAt(plain, endOf(m)).length > 0)) ||
+    plain.find(AGREED).some((m) => agreedWithPerson(plain, m)) ||
+    plain.find(LOOSE_NUMBER).some((m) => numberOfPerson(plain, m)) ||
     tableOfPeople(raw)
   );
 }
