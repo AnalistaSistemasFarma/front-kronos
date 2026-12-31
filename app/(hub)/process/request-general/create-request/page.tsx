@@ -6,16 +6,19 @@ import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 // exportBoardExcel (y con él exceljs, ~900 KB) se carga al tocar Exportar, no al abrir la pantalla.
 import { downloadWorkbook } from '@/lib/dashboard/excel/excelHelpers';
-import PurchaseInlineForm from '../../purchases/PurchaseInlineForm';
-import PreviousPurchasesModal from '../../purchases/PreviousPurchasesModal';
+import dynamic from 'next/dynamic';
 import CompanyLogo from '../../../../../components/ui/CompanyLogo';
 import PersonLine from '../../../../../components/ui/PersonLine';
 import { ResizableTh, useColumnWidths } from '../../../../../components/ui/ResizableTh';
 import { useUiPreference } from '../../../../../components/ui/useUiPreference';
 import { PREF_COMPANY_COLORS } from '../../../../../lib/ui/preferences';
 import { companyRowStyle } from '../../../../../lib/ui/companyColors';
-import SalesInlineForm from '../../sales/SalesInlineForm';
-import PriceListForm from '../../sales/price-lists/PriceListForm';
+// The forms of purchases, sales and price lists (SAP) load only when their process is chosen.
+const formLoading = () => <Loader size='sm' m='md' aria-label='Cargando el formulario' />;
+const PurchaseInlineForm = dynamic(() => import('../../purchases/PurchaseInlineForm'), { ssr: false, loading: formLoading });
+const PreviousPurchasesModal = dynamic(() => import('../../purchases/PreviousPurchasesModal'), { ssr: false });
+const SalesInlineForm = dynamic(() => import('../../sales/SalesInlineForm'), { ssr: false, loading: formLoading });
+const PriceListForm = dynamic(() => import('../../sales/price-lists/PriceListForm'), { ssr: false, loading: formLoading });
 import { ProcessBlockedPanel } from '../../../../../components/request-general/process-block/ProcessBlockedPanel';
 import { PROCESS_BLOCKED_CODE, type ProcessBlockView } from '../../../../../lib/requests-general/processBlock';
 import {
@@ -26,29 +29,20 @@ import {
   Tooltip,
   Title,
   Alert,
-  TextInput,
   NumberInput,
-  Select,
   Button,
   Group,
   Badge,
-  Modal,
-  Textarea,
-  Grid,
   Card,
   Text,
-  Divider,
   LoadingOverlay,
-  ActionIcon,
   Collapse,
   Box,
-  ScrollArea,
   Loader,
 } from '@mantine/core';
 import {
   IconHistory,
   IconAlertCircle,
-  IconSearch,
   IconPlus,
   IconFilter,
   IconX,
@@ -62,26 +56,14 @@ import {
   IconCircleCheckFilled,
   IconCircleDot,
   IconCircle,
-  IconBuilding,
   IconProgress,
   IconUserCheck,
-  IconTag,
   IconDownload,
-  IconLink,
   IconTrash,
 } from '@tabler/icons-react';
 import { sendMessage } from '../../../../../components/email/utils/sendMessage';
-import FileUpload, { UploadedFile } from '../../../../../components/ui/FileUpload';
+import type { UploadedFile } from '../../../../../components/ui/FileUpload';
 import { isSapField } from '../../../../../lib/requests-general/sapSources';
-import {
-  TABLE_FIELD_TYPE,
-  parseTableConfig,
-  serializeTableValue,
-  validateTableRows,
-  isRowEmpty,
-  type TableColumn,
-  type TableRow,
-} from '../../../../../lib/requests-general/tableField';
 import { ORION_SIGNATURE_FIELD_TYPE } from '../../../../../lib/orion/fieldType';
 
 function readSelectedCompanyId(): string | null {
@@ -95,8 +77,6 @@ function readSelectedCompanyId(): string | null {
     return null;
   }
 }
-import SapOptionSelect from './SapOptionSelect';
-import TableFieldInput from './TableFieldInput';
 import { useFormAutofill } from './useFormAutofill';
 import {
   formatEstimatedPaymentDate,
@@ -126,14 +106,13 @@ import { exactIdOf } from '../../../../../lib/requests-general/phoneList';
 import RequestsPhoneScreen from '../../../../../components/request-general/phone/RequestsPhoneScreen';
 import RequestFormPhone from '../../../../../components/request-general/phone/RequestFormPhone';
 import type { CreatedRequest } from '../../../../../components/request-general/phone/RequestCreated';
-import RequestFieldInput from '../../../../../components/request-general/RequestFieldInput';
-import { frequentProcesses, type ProcessOption } from '../../../../../lib/requests-general/processSearch';
+import type { ProcessOption } from '../../../../../lib/requests-general/processSearch';
+import { agoText, fillEmpty, lastRequestOf, previewOf, suggestProcesses, valuesFromSaved, type ProcessPreview, type SavedFieldValue } from '../../../../../lib/requests-general/requestMemory';
+import type { LastRequestOffer } from '../../../../../components/request-general/phone/RequestFormPhone';
 import { loadDraft, clearRequestDrafts, removeDraft, restorableValues, saveDraft, storableValues, type RequestDraft } from '../../../../../lib/requests-general/requestDraft';
 import {
   EMPTY_REQUEST_FORM,
   createRequestBody,
-  formLabels,
-  hasFormContent,
   requestFormErrors,
   visibleFieldsOf,
   visibleFilesOf,
@@ -270,6 +249,8 @@ function RequestBoard() {
   const [filesLoaded, setFilesLoaded] = useState<{ process: string; ok: boolean } | null>(null);
   /** `company-process` whose own form (purchases, prices, sales) was already looked up. */
   const [entriesChecked, setEntriesChecked] = useState<Record<string, string>>({});
+  /** «Usar esos datos»: the latest request of the person for the chosen process, and what happened when copying it. */
+  const [lastUse, setLastUse] = useState<{ process: string; requestId: number; state: LastRequestOffer['state'] } | null>(null);
   /** Phone: the request that was just created, for the confirmation. */
   const [created, setCreated] = useState<CreatedRequest | null>(null);
   /** Phone draft: company whose draft is on screen, whether the device keeps it and whether it was restored. */
@@ -321,24 +302,6 @@ function RequestBoard() {
       block?: ProcessBlockView | null;
     }[]
   >([]);
-  const [processSearch, setProcessSearch] = useState('');
-  const [filteredProcesses, setFilteredProcesses] = useState<{ value: string; label: string }[]>(
-    []
-  );
-  const [activitySearch, setActivitySearch] = useState('');
-  const [searchResults, setSearchResults] = useState<
-    {
-      value: string;
-      label: string;
-      id_category_request: number;
-      category: string;
-      process: string;
-      description?: string;
-      email?: string;
-      block?: ProcessBlockView | null;
-    }[]
-  >([]);
-  const [showActivitySearch, setShowActivitySearch] = useState(false);
   const [assignedUsers, setAssignedUsers] = useState<{ value: string; label: string }[]>([]);
   const [formDataLoading, setFormDataLoading] = useState(false);
   const [formDataError, setFormDataError] = useState<string | null>(null);
@@ -505,58 +468,6 @@ function RequestBoard() {
   }, [processCategories, linkedProcessParam, companyParam, originTaskParam, formData.company]);
 
   useEffect(() => {
-    if (formData.category) {
-      let filtered = processCategories.filter(
-        (p) => p.id_category_request === parseInt(formData.category)
-      );
-
-      if (processSearch.trim()) {
-        const searchLower = processSearch.toLowerCase();
-        filtered = filtered.filter(
-          (p) => p.description && p.description.toLowerCase().includes(searchLower)
-        );
-      }
-
-      if (formData.process && !filtered.find((p) => p.value === formData.process)) {
-        const selectedProcess = processCategories.find((p) => p.value === formData.process);
-        if (selectedProcess) {
-          filtered = [selectedProcess, ...filtered];
-        }
-      }
-
-      setFilteredProcesses(filtered);
-    } else {
-      setFilteredProcesses([]);
-    }
-  }, [formData.category, processCategories, processSearch, formData.process]);
-
-  useEffect(() => {
-    if (activitySearch.trim()) {
-      const searchLower = activitySearch.toLowerCase();
-      const results = processCategories
-        .filter((p) => {
-          return (
-            (p.description && p.description.toLowerCase().includes(searchLower)) ||
-            p.label.toLowerCase().includes(searchLower)
-          );
-        })
-        .map((p) => {
-          const category = categories.find((c) => c.value === p.id_category_request.toString());
-          return {
-            ...p,
-            category: category?.label || '',
-            process: p.label.split(' - ')[0],
-          };
-        })
-        .filter((p) => p.category !== '');
-
-      setSearchResults(results);
-    } else {
-      setSearchResults([]);
-    }
-  }, [activitySearch, processCategories, categories]);
-
-  useEffect(() => {
   }, [formData.process, formData.company]);
 
   useEffect(() => {
@@ -593,16 +504,31 @@ function RequestBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.process]);
 
+  /**
+   * Fields and documents of a process, asked once while the page is open: going back to a process (or choosing
+   * it again for the next request) is instant. A failed answer is forgotten, so «Reintentar» asks again.
+   */
+  const processCatalogRef = useRef(new Map<string, Promise<unknown>>());
+  const cachedJson = <T,>(url: string): Promise<T> => {
+    const cache = processCatalogRef.current;
+    let pending = cache.get(url);
+    if (!pending) {
+      pending = fetch(url).then((r) => {
+        if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+        return r.json();
+      });
+      pending.catch(() => cache.delete(url));
+      cache.set(url, pending);
+    }
+    return pending as Promise<T>;
+  };
+
   const fetchProcessFiles = async (processId: string) => {
     try {
       setLoadingProcessFiles(true);
-      const response = await fetch(
+      const data = await cachedJson<{ id: number; file_label: string; required: boolean | number; conditions: number[] }[]>(
         `/api/requests-general/process-files?id_process=${processId}`
       );
-
-      if (!response.ok) throw new Error('Failed to fetch process files');
-
-      const data = await response.json();
       if (processRef.current !== processId) return;
       setRequiredFiles(
         data.map(
@@ -634,13 +560,9 @@ function RequestBoard() {
 
   const fetchProcessFields = async (processId: string) => {
     try {
-      const response = await fetch(
-        `/api/requests-general/process-fields?id_process=${processId}`
-      );
-
-      if (!response.ok) throw new Error('Failed to fetch process fields');
-
-      const data = await response.json();
+      const data = await cachedJson<
+        { id: number; field_label: string; field_type?: string; required: boolean | number; options: { id: number; option_label: string }[]; conditions: number[]; config_json?: string | null }[]
+      >(`/api/requests-general/process-fields?id_process=${processId}`);
       if (processRef.current !== processId) return;
       const fields: FormField[] = data.map(
           (f: {
@@ -722,16 +644,6 @@ function RequestBoard() {
     const values = pending?.process === formData.process ? pending.values : fieldValues;
     setDraftKept(saveDraft({ userId, companyId: company }, { data, values: storableValues(formFields, values) }));
   }, [phone, modalOpened, created, lockedLinked, isSapFormProcess, userId, draftCompany, formData, formFields, fieldValues]);
-
-  const handleActivitySelect = (result: (typeof searchResults)[0]) => {
-    setFormData({
-      ...formData,
-      category: result.id_category_request.toString(),
-      process: result.value,
-    });
-    setActivitySearch('');
-    setSearchResults([]);
-  };
 
   const fetchTickets = async () => {
     if (!userId) {
@@ -961,7 +873,6 @@ function RequestBoard() {
           data.categories.map((c: CategoryData) => ({ value: c.id.toString(), label: c.category }))
         );
         setFormData((prev) => ({ ...prev, category: '', process: '' }));
-        setFilteredProcesses([]);
         return true;
       } else {
         console.error('Frontend - fetchCategoriesByCompany failed with status:', response.status);
@@ -1021,8 +932,8 @@ function RequestBoard() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/purchases/entry?companyId=${formData.company}&processId=${formData.process}`)
-      .then((r) => r.json())
+    // Asked once per company and process while the page is open.
+    cachedJson<Record<string, unknown>>(`/api/purchases/entry?companyId=${formData.company}&processId=${formData.process}`)
       .then((d) => {
         if (!cancelled) setIsPurchaseProcess(Boolean(d?.isPurchase));
       })
@@ -1043,8 +954,8 @@ function RequestBoard() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/prices/entry?companyId=${formData.company}&processId=${formData.process}`)
-      .then((r) => r.json())
+    // Asked once per company and process while the page is open.
+    cachedJson<Record<string, unknown>>(`/api/prices/entry?companyId=${formData.company}&processId=${formData.process}`)
       .then((d) => { if (!cancelled) setIsPricesProcess(Boolean(d?.isPrices)); })
       .catch(() => { if (!cancelled) setIsPricesProcess(false); })
       .finally(() => {
@@ -1061,8 +972,8 @@ function RequestBoard() {
       return;
     }
     let cancelled = false;
-    fetch(`/api/sales/entry?companyId=${formData.company}&processId=${formData.process}`)
-      .then((r) => r.json())
+    // Asked once per company and process while the page is open.
+    cachedJson<Record<string, unknown>>(`/api/sales/entry?companyId=${formData.company}&processId=${formData.process}`)
       .then((d) => {
         if (!cancelled) {
           setIsSalesProcess(Boolean(d?.isSales));
@@ -1221,7 +1132,6 @@ function RequestBoard() {
       setFormData(EMPTY_REQUEST_FORM);
 
       setAttachedFiles([]);
-      setProcessSearch('');
       setFilesByDoc({});
       setRequiredFiles([]);
       setFormFields([]);
@@ -1572,18 +1482,11 @@ function RequestBoard() {
 
   const closeForm = () => {
     setModalOpened(false);
-    setProcessSearch('');
     setFormErrors({});
     setAttachedFiles([]);
-    setActivitySearch('');
-    setSearchResults([]);
-    setShowActivitySearch(false);
     setError(null);
+    setLastUse(null);
     pendingValuesRef.current = null;
-    if (!phone) {
-      setFormData(EMPTY_REQUEST_FORM);
-      return;
-    }
     // The categories on screen are those of this company, so the company stays.
     setFormData((prev) => ({ ...EMPTY_REQUEST_FORM, company: prev.company }));
     setSubmitBlock(null);
@@ -1610,7 +1513,55 @@ function RequestBoard() {
     blocked: Boolean(p.block),
   });
   const chosenProcess = processCategories.find((p) => p.value === formData.process);
-  const processOptions = phone ? processCategories.map(processOptionOf).filter((p) => p.category !== '') : [];
+  const processOptions = processCategories.map(processOptionOf).filter((p) => p.category !== '');
+  const suggestions = suggestProcesses(processOptions, tickets, formData.company);
+  /** Hover on a process: its documents and fields, from the same answers the form uses (asked once). */
+  const describeProcess = async (process: ProcessOption): Promise<ProcessPreview> => {
+    const [files, fields] = await Promise.allSettled([
+      cachedJson<{ file_label: string; required: boolean | number; conditions?: number[] | null }[]>(`/api/requests-general/process-files?id_process=${process.value}`),
+      cachedJson<{ field_label: string; field_type?: string | null; required: boolean | number }[]>(`/api/requests-general/process-fields?id_process=${process.value}`),
+    ]);
+    // One answer is enough to say something; without both, the hover says it could not.
+    if (files.status === 'rejected' && fields.status === 'rejected') throw files.reason;
+    const list = <T,>(answer: PromiseSettledResult<T[]>): T[] | null => (answer.status === 'fulfilled' && Array.isArray(answer.value) ? answer.value : null);
+    return previewOf(process, list(files), list(fields), tickets, formData.company);
+  };
+
+  const lastRequest = chosenProcess && !lockedLinked ? lastRequestOf(tickets, formData.company, processOptionOf(chosenProcess)) : null;
+  const lastOffer: LastRequestOffer | null = lastRequest
+    ? {
+        id: lastRequest.id,
+        subject: lastRequest.subject,
+        ago: agoText(lastRequest.created_at),
+        state: lastUse?.process === formData.process && lastUse.requestId === lastRequest.id ? lastUse.state : 'idle',
+      }
+    : null;
+
+  /** Copies subject, description, link and answers of that request, only where the form is still empty. */
+  const copyLastRequest = async () => {
+    if (!lastRequest) return;
+    const process = formData.process;
+    const mark = (state: LastRequestOffer['state']) => setLastUse({ process, requestId: lastRequest.id, state });
+    mark('loading');
+    try {
+      const response = await fetch(`/api/requests-general/request-form-values?id_request=${lastRequest.id}`);
+      if (!response.ok) throw new Error(`request-form-values answered ${response.status}`);
+      const saved: SavedFieldValue[] = await response.json();
+      if (processRef.current !== process) return;
+      setFormData((prev) => ({
+        ...prev,
+        subject: prev.subject.trim() ? prev.subject : lastRequest.subject.slice(0, 254),
+        descripcion: prev.descripcion.trim() ? prev.descripcion : (lastRequest.description ?? '').slice(0, 1000), // english-check-ignore: legacy API field
+        url: prev.url.trim() ? prev.url : (lastRequest.url ?? ''),
+      }));
+      setFieldValues((prev) => fillEmpty(prev, valuesFromSaved(formFields, saved)));
+      setFormErrors({});
+      mark('done');
+    } catch (err) {
+      console.error('Error copying the last request:', err);
+      if (processRef.current === process) mark('failed');
+    }
+  };
 
   const entryKey = `${formData.company}-${formData.process}`;
   const fieldsStatus =
@@ -2074,9 +2025,15 @@ function RequestBoard() {
             fetchTickets();
           }}
         />
-        {phone && (
+        {phone !== null && (
           <RequestFormPhone
             key={phoneFormKey}
+            desktop={!phone}
+            expand={isSapFormProcess && !selectedBlock}
+            lastRequest={lastOffer}
+            onUseLast={() => void copyLastRequest()}
+            describeProcess={describeProcess}
+            documentCounts={Object.fromEntries(visibleRequiredFiles.map((doc) => [doc.id, filesByDoc[doc.id]?.length ?? 0]))}
             opened={modalOpened}
             onClose={closeForm}
             data={formData}
@@ -2085,7 +2042,7 @@ function RequestBoard() {
             onCompany={(companyId) => void changeCompanyOnPhone(companyId)}
             processes={processOptions}
             process={chosenProcess ? processOptionOf(chosenProcess) : null}
-            frequent={frequentProcesses(processOptions, tickets, formData.company)}
+            frequent={suggestions}
             catalogLoading={formDataLoading}
             catalogError={formDataError}
             onCatalogRetry={() => void (processCategories.length === 0 ? fetchFormData() : changeCompanyOnPhone(formData.company))}
@@ -2131,391 +2088,6 @@ function RequestBoard() {
             onOpenCreated={() => created && openCreatedRequest(created)}
           />
         )}
-        <Modal
-          opened={modalOpened && phone === false}
-          onClose={closeForm}
-          // A tap outside must not lose what the person wrote.
-          closeOnClickOutside={!hasFormContent(formData, fieldValues, attachedFiles.length)}
-          title={
-            <Group>
-              <IconPlus size={20} />
-              <Text size='lg' fw={600}>
-                Crear Nueva Solicitud
-              </Text>
-            </Group>
-          }
-          /* 90 % del ancho de la ventana, no 'xl' (que son 900 px fijos).
-             Pedido de Nicolás Rojas, y es el MISMO cambio de su commit 9309276
-             del PR #241: "hacer más grande el modal de creación, ya que si
-             tenemos campos de tabla que son extensos en columnas puedan
-             visualizarse sin ningún problema".
-             El commit original no se pudo traer entero porque su otra mitad
-             —un refactor del reseteo del formulario— choca con lo que `testing`
-             reescribió al entrar los campos de tabla dinámicos y Gestión
-             Documental. Esta es su intención aplicada sobre el código de hoy.
-             La tabla ya venía con su propio desplazamiento horizontal
-             (ScrollArea en TableFieldInput), así que con el ancho extra las
-             columnas se ven sin pelear. */
-          size='90%'
-          // Solicitud de compra: pantalla completa para que la tabla de líneas se vea entera.
-          fullScreen={isSapFormProcess && !selectedBlock}
-          radius='md'
-          overlayProps={{ blur: 4 }}
-        >
-          <LoadingOverlay visible={createLoading || formDataLoading} />
-
-          {formDataError && (
-            <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red' mb='md'>
-              {formDataError}
-            </Alert>
-          )}
-
-          <Stack>
-            <Grid>
-              <Grid.Col span={{ base: 12, md: 6 }}>
-                <Select
-                  label='Empresa Solicitante'
-                  placeholder='Seleccione la empresa'
-                  data={companies}
-                  value={formData.company}
-                  onChange={(value) => {
-                    handleFormChange('company', value || '');
-                    if (value) {
-                      fetchCategoriesByCompany(value);
-                    }
-                  }}
-                  error={formErrors.company}
-                  required
-                  leftSection={<IconBuilding size={16} />}
-                  disabled={formDataLoading || lockedLinked}
-                />
-              </Grid.Col>
-
-              {/* Oferta de venta y solicitud de compra: el asunto se arma solo
-                  (OV - cliente - NIT - primera línea / SC - proveedor - primera línea). */}
-              {!isSapFormProcess && !selectedBlock && (
-              <Grid.Col span={{ base: 12, md: 12 }}>
-                <TextInput
-                  label={formLabels(formData.process).subject}
-                  placeholder='Ingrese el asunto de la solicitud'
-                  value={formData.subject}
-                  onChange={(e) => {
-                    setFormData({ ...formData, subject: e.target.value });
-                    if (formErrors.subject) {
-                      setFormErrors({ ...formErrors, subject: '' });
-                    }
-                  }}
-                  error={formErrors.subject}
-                  required
-                  maxLength={254}
-                  leftSection={<IconFileDescription size={16} />}
-                />
-              </Grid.Col>
-              )}
-            </Grid>
-
-            {/* Activity Search Section */}
-            <Card p='md' radius='md' withBorder className='bg-blue-50 border-blue-200'>
-              <Group justify='space-between' mb='xs'>
-                <Text fw={600} size='sm' c='var(--app-accent, var(--mantine-color-blue-7))'>
-                  ¿No sabes qué categoría elegir?
-                </Text>
-                <Button
-                  variant='subtle'
-                  size='xs'
-                  onClick={() => setShowActivitySearch(!showActivitySearch)}
-                  rightSection={showActivitySearch ? <IconX size={14} /> : <IconSearch size={14} />}
-                >
-                  {showActivitySearch ? 'Ocultar' : 'Buscar por Actividad'}
-                </Button>
-              </Group>
-
-              {showActivitySearch && (
-                <Stack gap='sm'>
-                  <TextInput
-                    placeholder='Escribe la actividad que necesitas solicitar...'
-                    value={activitySearch}
-                    onChange={(e) => setActivitySearch(e.target.value)}
-                    leftSection={<IconSearch size={16} />}
-                    rightSection={
-                      activitySearch && (
-                        <ActionIcon
-                          size='sm'
-                          variant='transparent'
-                          onClick={() => {
-                            setActivitySearch('');
-                            setSearchResults([]);
-                          }}
-                        >
-                          <IconX size={14} />
-                        </ActionIcon>
-                      )
-                    }
-                  />
-
-                  {searchResults.length > 0 && (
-                    <Card
-                      p='xs'
-                      radius='md'
-                      withBorder
-                      className='max-h-64 overflow-y-auto'
-                    >
-                      <Stack gap='xs'>
-                        <Text size='xs' c='dimmed' fw={500}>
-                          {searchResults.length}{' '}
-                          {searchResults.length === 1 ? 'resultado' : 'resultados'} encontrado
-                          {searchResults.length === 1 ? '' : 's'}
-                        </Text>
-
-                        <ScrollArea h={250} type="auto">
-                        {searchResults.map((result) => (
-                          <Card
-                            key={result.value}
-                            p='sm'
-                            radius='md'
-                            withBorder
-                            className='cursor-pointer hover:bg-blue-500/10 hover:border-blue-400 transition-all duration-200'
-                            onClick={() => handleActivitySelect(result)}
-                          >
-                            <Stack gap={4}>
-                              <Group gap={6} wrap='nowrap'>
-                                <Badge size='xs' variant='light' color='blue'>
-                                  {result.category}
-                                </Badge>
-                                <Text size='xs' c='dimmed' fw={500}>
-                                  {result.process}
-                                </Text>
-                                {result.block && (
-                                  <Badge size='xs' variant='light' color='orange'>
-                                    Bloqueado temporalmente
-                                  </Badge>
-                                )}
-                              </Group>
-                              <Text size='sm' lineClamp={2} c='var(--app-text, var(--mantine-color-gray-8))'>
-                                {result.description || result.label}
-                              </Text>
-                            </Stack>
-                          </Card>
-                        ))}
-                        </ScrollArea>
-                      </Stack>
-                    </Card>
-                  )}
-
-                  {activitySearch && searchResults.length === 0 && (
-                    <Text size='sm' c='dimmed' ta='center' py='md'>
-                      No se encontraron actividades que coincidan con tu búsqueda.
-                    </Text>
-                  )}
-                </Stack>
-              )}
-            </Card>
-
-            <Grid>
-              <Grid.Col span={{ base: 12, md: 6 }}>
-                <Select
-                  label='Categoría'
-                  placeholder='Seleccione la categoría'
-                  data={categories}
-                  value={formData.category}
-                  onChange={(value) => {
-                    handleFormChange('category', value || '');
-                  }}
-                  error={formErrors.category}
-                  required
-                  leftSection={<IconTag size={16} />}
-                  disabled={formDataLoading || lockedLinked}
-                />
-              </Grid.Col>
-
-              <Grid.Col span={{ base: 12, md: 6 }}>
-                <Select
-                  label='Proceso'
-                  placeholder='Seleccione el proceso'
-                  data={filteredProcesses}
-                  value={formData.process}
-                  onChange={(value) => {
-                    handleFormChange('process', value || '');
-                  }}
-                  onSearchChange={(value) => setProcessSearch(value)}
-                  renderOption={({ option }) => (
-                    <Group gap='xs' justify='space-between' style={{ flex: 1 }}>
-                      <Text size='sm' style={{ flex: '1 1 160px' }}>
-                        {option.label}
-                      </Text>
-                      {processCategories.find((p) => p.value === option.value)?.block && (
-                        <Badge size='sm' variant='light' color='orange'>
-                          Bloqueado temporalmente
-                        </Badge>
-                      )}
-                    </Group>
-                  )}
-                  searchValue={processSearch}
-                  searchable
-                  error={formErrors.process}
-                  required
-                  leftSection={<IconProgress size={16} />}
-                  disabled={!formData.category || formDataLoading || lockedLinked}
-                />
-              </Grid.Col>
-            </Grid>
-
-            {selectedBlock && <ProcessBlockedPanel message={selectedBlock} />}
-            {!selectedBlock && blockNotice && (
-              <Alert color='blue' variant='light' p='xs' data-testid='process-block-notice'>
-                <Text size='sm'>{blockNotice}</Text>
-              </Alert>
-            )}
-
-            {!selectedBlock && sapForm}
-
-            {!isSapFormProcess && !selectedBlock && (
-              <>
-            {paymentNote}
-
-            <Textarea
-              label={formLabels(formData.process).description}
-              placeholder='Describa detalladamente la solicitud. Incluya toda la información relevante para una mejor atención.'
-              value={formData.descripcion}
-              onChange={(e) => {
-                setFormData({ ...formData, descripcion: e.target.value });
-                if (formErrors.descripcion) {
-                  setFormErrors({ ...formErrors, descripcion: '' });
-                }
-              }}
-              error={formErrors.descripcion}
-              required
-              minRows={5}
-              maxLength={1000}
-              description='Mínimo 10 caracteres, máximo 1000 caracteres'
-              autosize
-            />
-
-            <Divider />
-
-            <TextInput
-              label={'URL'}
-              placeholder='URL (Opcional)...'
-              value={formData.url}
-              onChange={(e) => {
-                setFormData({ ...formData, url: e.target.value });
-                if (formErrors.url) {
-                  setFormErrors({ ...formErrors, url: '' });
-                }
-              }}
-              error={formErrors.url}
-              maxLength={1000}
-              leftSection={<IconLink size={16} />}
-            />
-
-            <Divider />
-
-            {displayedFields.length > 0 && (
-              <Stack gap='md'>
-                <Text fw={600}>Información adicional</Text>
-                <Grid>
-                  {displayedFields.map((field) => (
-                    <Grid.Col span={{ base: 12, md: field.field_type === TABLE_FIELD_TYPE ? 12 : 6 }} key={field.id}>
-                      <RequestFieldInput
-                        field={field}
-                        value={fieldValues[field.id]}
-                        onChange={(value) => setFieldValue(field.id, value)}
-                        companyId={Number(formData.company) || undefined}
-                        error={formErrors[`field_${field.id}`]}
-                      />
-                    </Grid.Col>
-                  ))}
-                </Grid>
-                <Divider />
-              </Stack>
-            )}
-
-            {visibleRequiredFiles.length > 0 && (
-              <Stack gap='lg'>
-                <div>
-                  <Text fw={600}>Documentos Requeridos</Text>
-                  <Text size='sm' c='dimmed'>
-                    Adjunte cada documento en su campo correspondiente. Los marcados como obligatorios
-                    son necesarios para crear la solicitud.
-                  </Text>
-                </div>
-
-                {visibleRequiredFiles.map((doc) => (
-                  <div key={doc.id}>
-                    <Group gap='xs' mb='xs'>
-                      <Text fw={500}>{doc.file_label}</Text>
-                      <Badge
-                        color={doc.required ? 'red' : 'gray'}
-                        variant='light'
-                        size='sm'
-                      >
-                        {doc.required ? 'Obligatorio' : 'Opcional'}
-                      </Badge>
-                    </Group>
-                    <FileUpload
-                      ticketId={0}
-                      onFilesChange={(files) => setDocumentFiles(doc.id, files)}
-                      autoUpload={false}
-                      disabled={formDataLoading}
-                    />
-                    {formErrors[`file_${doc.id}`] && (
-                      <Text size='sm' c='red' mt='xs'>
-                        {formErrors[`file_${doc.id}`]}
-                      </Text>
-                    )}
-                  </div>
-                ))}
-              </Stack>
-            )}
-
-            {/* Subida libre: siempre disponible para adjuntar documentos adicionales */}
-            <div>
-              <Text fw={600} mb='xs'>
-                {requiredFiles.length > 0 ? 'Archivos adicionales (Opcional)' : 'Archivos Adjuntos (Opcional)'}
-              </Text>
-              <FileUpload
-                ticketId={0}
-                onFilesChange={setAttachedFiles}
-                autoUpload={false}
-                disabled={formDataLoading}
-              />
-            </div>
-
-              </>
-            )}
-
-            <Divider />
-
-            {submitBlock && !selectedBlock && <ProcessBlockedPanel message={submitBlock} keepsForm />}
-            {error && (
-              <Alert icon={<IconAlertCircle size={20} />} title='Error' color='red'>
-                {error}
-              </Alert>
-            )}
-
-            <Group justify='flex-end' gap='md'>
-              <Button
-                variant='outline'
-                onClick={closeForm}
-                size='md'
-              >
-                Cancelar
-              </Button>
-              {!isSapFormProcess && !selectedBlock && (
-              <Button
-                onClick={handleCreateTicketWithValidation}
-                loading={createLoading}
-                disabled={createLoading}
-                size='md'
-                leftSection={<IconPlus size={16} />}
-                className='bg-blue-600 hover:bg-blue-700'
-              >
-                Crear Solicitud
-              </Button>
-              )}
-            </Group>
-          </Stack>
-        </Modal>
     </div>
   );
 }

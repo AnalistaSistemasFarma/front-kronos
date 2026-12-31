@@ -94,7 +94,7 @@ describe('POST update-request', () => {
 });
 
 describe('POST update-request: emojis', () => {
-  const NORMAL = { sgc_templates_only: false };
+  const NORMAL = { sgc_templates_only: false, has_signature: 0 };
   const readsMark = () => m.query.mock.calls.some(([text]) => /sgc_templates_only/.test(text));
   /** `marks` are the ones of the processes that the read finds: the linked ones and the original one. */
   const closing = async (marks: unknown[] | Error, { status = 2, asks = true } = {}) => {
@@ -121,12 +121,16 @@ describe('POST update-request: emojis', () => {
   });
 
   it('a request that leaves the SGC in the same close is not celebrated', async () => {
-    expect(await closing([NORMAL, { sgc_templates_only: true }])).toBe(false);
+    expect(await closing([NORMAL, { sgc_templates_only: true, has_signature: 0 }])).toBe(false);
+  });
+
+  it('a request that comes from a process with a signature is not celebrated', async () => {
+    expect(await closing([NORMAL, { ...NORMAL, has_signature: 1 }])).toBe(false);
   });
 
   it('says no when the mark is unknown or the read fails, and the close is saved', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    for (const marks of [[], [{ sgc_templates_only: null }], new Error("Invalid column name 'sgc_templates_only'")]) {
+    for (const marks of [[], [{ sgc_templates_only: null, has_signature: 0 }], new Error("Invalid column name 'sgc_templates_only'")]) {
       expect(await closing(marks)).toBe(false);
     }
   });
