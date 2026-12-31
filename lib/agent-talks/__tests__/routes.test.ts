@@ -229,11 +229,13 @@ describe('administration', () => {
     expect(m.texts).toHaveBeenCalledWith(1, 'admin@example.com');
   });
   it('asks for a confirmation before it changes a permission', async () => {
-    const body = { action: 'permission', from: 'asker', to: 'other', topics: [], maxPerDay: 5, blocked: true };
+    const body = { action: 'permission', from: 'asker', to: 'other', topics: [], maxPerDay: 5, blocked: true, before: { blocked: false } };
     expect((await manage(request(body))).status).toBe(409);
     expect(m.save).not.toHaveBeenCalled();
-    expect((await manage(request({ ...body, confirmed: true }))).status).toBe(200);
-    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ blocked: true }), 'admin@example.com');
+    const done = await manage(request({ ...body, confirmed: true }));
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({ ok: true, saved: { from: 'asker', to: 'other', blocked: true } });
+    expect(m.save).toHaveBeenCalledWith(expect.objectContaining({ blocked: true }), { blocked: false }, 'admin@example.com');
   });
   it.each(['permission', 'org-save'])('only the editors change something: %s', async (action) => {
     for (const editors of ['', 'admin2', 'admin1,admin2,admin3']) {

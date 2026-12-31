@@ -25,7 +25,7 @@ vi.mock('../../mssqlPool', () => {
 import { cardHash, questionHash } from '../rules';
 import { createReport, markReportsTold, readReports, readReportText, untold } from '../report-store';
 import { reportHash } from '../reports';
-import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts } from '../store';
+import { acknowledgeQuestion, agentsFor, cardsOf, claimQuestion, createQuestion, decideCard, finishQuestion, lateResults, maintainTalks, permissionsFrom, recordPresence, readTexts, savePermission } from '../store';
 
 const SETTINGS = { protectedAgents: ['boss'], people: [], readers: [], editors: [], textDays: 90, timeoutSeconds: 180, generalPerMessage: 10, reports: { boss: ['u1'] }, reportReaders: {}, reportsPerDay: 2, reportLength: 2000, reportHour: 17, pushEveryReport: false, tellAnswers: false };
 const ask = { to: 'other', topic: 'sales', company: 'RYAN', question: 'Open orders?', idConversation: 3, idMessage: 4, key: 'abcdefgh' };
@@ -238,6 +238,29 @@ describe('decideCard', () => {
     await expect(decideCard('op@example.com', 30, hash, 'once', SETTINGS)).rejects.toMatchObject({ status: 409 });
     await decideCard('op@example.com', 30, hash, 'no', SETTINGS);
     expect(decided()).toMatchObject({ choice: 'no' });
+  });
+});
+
+describe('savePermission', () => {
+  const next = { from: 'asker', to: 'other', blocked: false, allTopics: true, topics: [], maxPerDay: 5, endsAt: null };
+  const seen = { from: 'asker', to: 'other', blocked: false, allTopics: false, topics: [], maxPerDay: 5, endsAt: null };
+  const written = () => db.log.filter((q) => q.text.includes('UPDATE dbo.agent_talk_permission'));
+  const stored = (...rows: object[]) => script('ends_at FROM dbo.agent_talk_permission WHERE id_from', rows);
+  beforeEach(() => script('WHERE is_active = 1', [{ id: 1, code: 'asker' }, { id: 2, code: 'other' }]));
+  it('saves over the permission that the person saw', async () => {
+    stored(row());
+    await savePermission(next, seen, 'admin@example.com');
+    expect([written().length, db.commits]).toEqual([1, 1]);
+  });
+  it.each([
+    ['another editor closed the line', row({ is_blocked: true }), seen],
+    ['the request does not say what the person saw', row(), undefined],
+    ['the line is new for this person, but it exists', row({ is_blocked: true }), null],
+    ['the line is not there now', null, seen],
+  ])('writes nothing when %s', async (_name, now, before) => {
+    stored(...(now ? [now] : []));
+    await expect(savePermission(next, before, 'admin@example.com')).rejects.toMatchObject({ status: 409 });
+    expect([written(), db.commits, db.rollbacks]).toEqual([[], 0, 1]);
   });
 });
 

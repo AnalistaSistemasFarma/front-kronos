@@ -7,7 +7,7 @@ import { DEFAULT_PER_DAY, validatePermission, type Permission } from './rules';
  */
 
 export type OrgPermission = Permission & { from: string; to: string | null };
-export interface OrgState { agents: string[]; bosses: Record<string, string>; permissions: OrgPermission[] }
+export interface OrgState { agents: string[]; /** Names of the agents that are in the hierarchy and not in the chart, by code. */ hidden?: Record<string, string>; bosses: Record<string, string>; permissions: OrgPermission[] }
 export interface OrgChange {
   bosses: Array<{ agent: string; boss: string | null }>;
   lines: Array<{ from: string; to: string; next: Omit<Permission, 'idTo'> }>;
@@ -27,13 +27,14 @@ export function orgVersion(state: Pick<OrgState, 'bosses' | 'permissions'>): str
 
 const items = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.map((v) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})) : []);
 
-function hasCycle(bosses: Record<string, string>, start: string): boolean {
-  const seen = new Set<string>();
+/** The agents of the circle that `start` reaches, or null. */
+function cycleOf(bosses: Record<string, string>, start: string): string[] | null {
+  const seen: string[] = [];
   for (let at: string | undefined = start; at; at = Object.hasOwn(bosses, at) ? bosses[at] : undefined) {
-    if (seen.has(at)) return true;
-    seen.add(at);
+    if (seen.includes(at)) return seen.slice(seen.indexOf(at));
+    seen.push(at);
   }
-  return false;
+  return null;
 }
 
 export function validateOrg(body: Record<string, unknown>, state: OrgState, guarded: string[], companies: string[], now: Date): { value: OrgChange } | { error: string } {
@@ -53,7 +54,13 @@ export function validateOrg(body: Record<string, unknown>, state: OrgState, guar
     if (boss) after[agent] = boss;
     else delete after[agent];
   }
-  if (bosses.some((b) => hasCycle(after, b.agent))) return { error: 'Un agente no puede quedar a cargo de alguien de su propio equipo.' };
+  for (const { agent } of bosses) {
+    const cycle = cycleOf(after, agent);
+    if (!cycle) continue;
+    // Without the name nobody can see which agent closes the circle.
+    const hidden = cycle.filter((code) => !known(code)).map((code) => state.hidden?.[code] ?? code);
+    return { error: `Un agente no puede quedar a cargo de alguien de su propio equipo.${hidden.length ? ` El equipo incluye a ${hidden.join(' y ')}, que no se ve en el organigrama porque está inactivo o sin conexión. Elija otro jefe.` : ''}` };
+  }
 
   const lines: OrgChange['lines'] = [];
   for (const item of lineItems) {
@@ -66,6 +73,7 @@ export function validateOrg(body: Record<string, unknown>, state: OrgState, guar
       if (old && !old.blocked) lines.push({ from, to, next: { blocked: true, allTopics: old.allTopics, topics: old.topics, maxPerDay: old.maxPerDay, endsAt: old.endsAt } });
       continue;
     }
+    if (old?.blocked && item.unblock !== true) return { error: 'Esta línea está bloqueada. Confirme que quiere quitar el bloqueo.' };
     const checked = validatePermission({ ...item, from, to, blocked: false, maxPerDay: item.maxPerDay ?? old?.maxPerDay ?? DEFAULT_PER_DAY }, state.agents, guarded, companies, now);
     if ('error' in checked) return checked;
     const { from: _from, to: _to, ...next } = checked.value;

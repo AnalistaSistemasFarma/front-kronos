@@ -192,3 +192,16 @@ export function validatePermission(body: Record<string, unknown>, agents: string
   if (!end && !blocked && kept.some((g) => isExplicit(g.topic))) return { error: 'Falta la fecha de vencimiento.' };
   return { value: { from, to, blocked, allTopics, topics: kept, maxPerDay, endsAt: end?.toISOString() ?? null } };
 }
+
+type Rules = Omit<Permission, 'idTo'> & { to?: string | null };
+const rulesKey = (p: Rules, general: boolean) => (general && !p.blocked ? null : JSON.stringify([p.blocked, p.allTopics, p.topics?.map?.((g) => [g?.topic, g?.companies]), p.maxPerDay, p.endsAt]));
+
+/**
+ * Whether the stored permission is still the one that the person had on the screen. null: there was no permission. The row of every agent
+ * without a block opens nothing, so it counts as no permission. A request that does not say what the person saw never matches.
+ */
+export function isSamePermission(stored: Permission | null, seen: unknown): boolean {
+  if (seen === undefined || (seen !== null && typeof seen !== 'object')) return false;
+  const before = seen as Rules | null;
+  return (stored && rulesKey(stored, stored.idTo === null)) === (before && rulesKey(before, before.to === null));
+}

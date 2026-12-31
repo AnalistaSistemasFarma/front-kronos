@@ -4,6 +4,7 @@ import {
   ANY_TOPIC, canAlways, cardHash, generalFor, isExplicit, limitsOf, MAX_PER_MESSAGE, mayAsk, questionHash, routeOf, withTopic,
   type Ask, type Choice, type Permission, type PermissionInput, type Route, type TopicGrant,
 } from './rules';
+import { isSamePermission } from './rules';
 import { reportersFor, type TalkSettings } from './settings';
 
 /**
@@ -483,10 +484,13 @@ export async function decideCard(email: string, idCard: number, hash: string, ch
   });
 }
 
-export async function writePermission(request: Request, idFrom: number, idTo: number | null, next: Omit<Permission, 'idTo'>, actor: string, idCard: number | null): Promise<void> {
+export async function writePermission(request: Request, idFrom: number, idTo: number | null, next: Omit<Permission, 'idTo'>, actor: string, idCard: number | null, seen?: { permission: unknown }): Promise<void> {
   const base = () => request().input('from', sql.Int, idFrom).input('to', sql.Int, idTo).input('actor', sql.NVarChar(255), actor.slice(0, 255));
   const same = 'id_from = @from AND (id_to = @to OR (id_to IS NULL AND @to IS NULL))';
   const old = await base().query<PermissionRow>(`SELECT id_to, is_blocked, all_topics, topics_json, max_per_day, ${iso('ends_at')} AS ends_at FROM dbo.agent_talk_permission WHERE ${same};`);
+  if (seen && !isSamePermission(old.recordset[0] ? toPermission(old.recordset[0]) : null, seen.permission)) {
+    throw new TalkError('Otra persona cambió este permiso. Recargue la página para ver los cambios.', 409);
+  }
   await base().input('blocked', sql.Bit, next.blocked).input('all', sql.Bit, next.allTopics).input('topics', sql.NVarChar(2000), JSON.stringify(next.topics)).input('limit', sql.Int, next.maxPerDay)
     .input('ends', sql.VarChar(23), next.endsAt?.slice(0, 23) ?? null).input('card', sql.BigInt, idCard)
     .input('before', sql.NVarChar(3000), old.recordset[0] ? JSON.stringify(toPermission(old.recordset[0])) : null).input('after', sql.NVarChar(3000), JSON.stringify(next)).query(`
@@ -501,7 +505,8 @@ export async function writePermission(request: Request, idFrom: number, idTo: nu
 /** Everything that changes a line takes this lock first, so the chart and the list of permissions never write over each other. */
 export const CHART_LOCK = 'chart';
 
-export async function savePermission(input: PermissionInput, actor: string): Promise<void> {
+/** `seen`: the permission that the person had on the screen, or null. The locks are already taken when it is compared. */
+export async function savePermission(input: PermissionInput, seen: unknown, actor: string): Promise<void> {
   await inTransaction(async (request) => {
     await lockTalks(request, CHART_LOCK);
     const r = await request().input('from', sql.NVarChar(60), input.from).input('to', sql.NVarChar(60), input.to)
@@ -511,7 +516,7 @@ export async function savePermission(input: PermissionInput, actor: string): Pro
     const to = input.to === null ? null : id(input.to);
     if (from === undefined || to === undefined) throw new TalkError('Ese agente no está activo.', 404);
     await lockAsker(request, from);
-    await writePermission(request, from, to, input, actor, null);
+    await writePermission(request, from, to, input, actor, null, { permission: seen });
   });
 }
 

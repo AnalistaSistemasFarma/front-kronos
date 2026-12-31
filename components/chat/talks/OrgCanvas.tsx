@@ -2,40 +2,72 @@
 
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
 import { UnstyledButton } from '@mantine/core';
-import { IconArrowDown, IconArrowsLeftRight, IconArrowsUpDown, IconArrowUp, IconChevronDown, IconLock, IconMessage, IconMinus, IconPlus } from '@tabler/icons-react';
-import { NO_AREA, areaKey, place, route, teamKey } from '../../../lib/agent-talks/org-layout';
-import { bossOf, directionOf, directionWords, isUnder, lineKey, linesOf, teamOf } from '../../../lib/agent-talks/org-view';
-import type { OrgScreen } from './OrgPanels';
-import { Face } from './parts';
+import { IconArrowDown, IconArrowLeft, IconArrowRight, IconArrowsLeftRight, IconArrowsUpDown, IconArrowUp, IconChevronDown, IconLock, IconMinus, IconPlus } from '@tabler/icons-react';
+import { areaKey, fitsTogether, NO_AREA, place, placeAround, route, teamKey, type Way } from '../../../lib/agent-talks/org-layout';
+import { areKin, bossOf, companyWords, directionWords, isUnder, lineKey, liveDirection, partnersOf, roleWords, talkWords, teamOf, type Direction, type OrgAgent } from '../../../lib/agent-talks/org-view';
+import type { OrgScreen, Pick } from './OrgPanels';
+import { CompanyMark, Face } from './parts';
 import css from './orgChart.module.css';
 
-export interface CanvasHandle { reveal: (code: string) => void }
+export interface CanvasHandle { reveal: () => void }
 
-/** The arrow points to the agent that answers; `a` sits above `b`. */
-export function Chip({ screen, a, b }: { screen: OrgScreen; a: string; b: string }) {
-  const direction = directionOf(screen.draft, a, b);
-  const Icon = { ab: IconArrowDown, ba: IconArrowUp, both: IconArrowsUpDown, none: IconLock }[direction];
+const ARROWS = { up: IconArrowUp, down: IconArrowDown, left: IconArrowLeft, right: IconArrowRight };
+const OPPOSITE: Record<Way, Way> = { up: 'down', down: 'up', left: 'right', right: 'left' };
+/** The arrow points to the agent that answers. `toward`: where the second agent is. */
+export function Arrow({ direction, toward = 'down' }: { direction: Direction; toward?: Way }) {
+  const flat = toward === 'left' || toward === 'right';
+  const Icon = direction === 'none' ? IconLock : direction === 'both' ? (flat ? IconArrowsLeftRight : IconArrowsUpDown) : ARROWS[direction === 'ab' ? toward : OPPOSITE[toward]];
   return <span className={css.chip} data-none={direction === 'none' || undefined}><Icon aria-hidden /></span>;
 }
+export const Chip = ({ screen, a, b, toward }: { screen: OrgScreen; a: string; b: string; toward?: Way }) => <Arrow direction={liveDirection(screen.data.agents, screen.draft, a, b)} toward={toward} />;
 
-export const lonely = (screen: OrgScreen, code: string) => linesOf(screen.draft, code).length === 0;
+/** "GSS · Operaciones" */
+export const placeWords = (agent: OrgAgent) => [companyWords(agent), agent.area].filter(Boolean).join(' · ');
+/** The image of the agent, with the logo of its main company under it. */
+export function Badge({ agent, size }: { agent: OrgAgent; size: number }) {
+  return (
+    <span className={css.badge}>
+      <Face agent={agent} code={agent.code} name={agent.name} size={size} />
+      {!agent.allCompanies && <CompanyMark name={agent.companies[0]} />}
+    </span>
+  );
+}
 export const operatorWords = (operator: string | null) => (operator ? `Operador: ${operator}` : 'Sin operador registrado');
 
 const EDGE = 120;
 const between = (low: number, value: number, high: number) => Math.min(high, Math.max(low, value));
 
 /** The chart on a computer: it moves with the mouse and the keys, and a card dropped on another one changes the boss. */
-export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
+export default function OrgCanvas({ screen, closed, selected, onClear, onFold, onDrop, ref }: {
   screen: OrgScreen;
   closed: ReadonlySet<string>;
+  selected: Pick | null;
+  onClear: () => void;
   onFold: (key: string) => void;
   onDrop: (code: string, boss: string) => void;
   ref?: Ref<CanvasHandle>;
 }) {
   const { data, draft, picked, choose, nameOf, agentOf } = screen;
   const codes = useMemo(() => data.agents.map((a) => a.code), [data.agents]);
-  const placement = useMemo(() => place(data.agents, draft, closed), [data.agents, draft, closed]);
-  const lines = useMemo(() => route(placement, draft, codes), [placement, draft, codes]);
+  const chart = useMemo(() => place(data.agents, draft, closed), [data.agents, draft, closed]);
+  // Without a selection the chart shows only the hierarchy. An agent shows its own lines, and a line shows only itself.
+  const { center, near, pairs } = useMemo(() => {
+    if (!selected) return { center: null, near: null, pairs: [] as string[] };
+    const [one, others] = selected.kind === 'agent' ? [selected.code, partnersOf(data.agents, draft, selected.code)] : [selected.a, [selected.b]];
+    return { center: selected.kind === 'agent' ? one : null, near: new Set([one, ...others]), pairs: others.map((c) => lineKey(draft, one, c)) };
+  }, [selected, data.agents, draft]);
+  const { placement, lines, apart } = useMemo(() => {
+    const direct = pairs.filter((k) => { const [a, b] = k.split('|'); return !areKin(draft, a, b) && liveDirection(data.agents, draft, a, b) !== 'none'; });
+    const drawn = route(chart, draft, codes, direct);
+    if (!near || !selected || (drawn.length === direct.length && fitsTogether(chart, near))) return { placement: chart, lines: drawn, apart: false };
+    // Too many lines, or too far: the agents go in groups, and the title of each group says who asks whom.
+    const one = selected.kind === 'agent' ? selected.code : selected.a;
+    const others = [...near].filter((c) => c !== one);
+    const name = (code: string) => data.agents.find((a) => a.code === code)?.name ?? code;
+    const words = selected.kind === 'line' && directionWords(name(one), name(others[0]), liveDirection(data.agents, draft, one, others[0]));
+    const group = (direction: Direction, text: string) => ({ text: words || text, codes: others.filter((c) => liveDirection(data.agents, draft, one, c) === direction) });
+    return { placement: placeAround(one, [group('ab', `${name(one)} le pregunta a`), group('ba', `Le preguntan a ${name(one)}`), group('both', 'Se preguntan en los dos sentidos'), group('none', 'No se comunican')]), lines: [], apart: true };
+  }, [pairs, near, selected, chart, draft, codes, data.agents]);
   const frame = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const camera = useRef({ x: 0, y: 0, z: 1 });
@@ -55,7 +87,7 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
     if (!box || box.clientWidth === 0) return;
     const [w, h] = [box.clientWidth, box.clientHeight];
     const { width, height } = size.current;
-    const z = between(0.85, Math.min((w - 72) / width, (h - 48) / height), 1);
+    const z = between(0.8, Math.min((w - 72) / width, (h - 48) / height), 1);
     camera.current = { z, x: width * z < w - 40 ? (w - width * z) / 2 : 36, y: height * z < h - 40 ? (h - height * z) / 2 : 24 };
     draw();
   }, []);
@@ -77,25 +109,35 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
     draw();
   }, []);
 
-  useImperativeHandle(ref, () => ({
-    reveal: (code) => {
-      const seat = size.current.seat(code);
-      const box = seat ? size.current.boxes[seat] : undefined;
-      const view = frame.current;
-      if (!box || !view) return;
-      const { x, y, z } = camera.current;
-      const shift = (start: number, length: number, room: number) => (start < 16 ? 16 - start : start + length > room - 16 ? room - 16 - start - length : 0);
-      pan(shift(x + box.x * z, box.w * z, view.clientWidth), shift(y + box.y * z, box.h * z, view.clientHeight));
-    },
-  }), [pan]);
+  const focus = useRef<string[]>([]);
+  focus.current = near ? [...near] : [];
+  /** Shows the whole chart, or every agent of the selection. It moves only when one of them is out of sight. */
+  const settle = useCallback(() => {
+    const view = frame.current;
+    const seats = focus.current.flatMap((c) => { const seat = size.current.seat(c); return seat ? [size.current.boxes[seat]] : []; });
+    if (!view || view.clientWidth === 0 || !seats.length || size.current.folds.length + size.current.links.length + size.current.headings.filter((h) => h.area).length === 0) return fit();
+    const [left, top] = [Math.min(...seats.map((b) => b.x)) - 24, Math.min(...seats.map((b) => b.y)) - 24];
+    const [w, h] = [Math.max(...seats.map((b) => b.x + b.w)) + 24 - left, Math.max(...seats.map((b) => b.y + b.h)) + 24 - top];
+    const c = camera.current;
+    c.z = between(0.75, Math.min(view.clientWidth / w, view.clientHeight / h), c.z);
+    const shift = (start: number, length: number, room: number) => (length > room || start < 0 ? -start : Math.min(0, room - start - length));
+    c.x += shift(c.x + left * c.z, w * c.z, view.clientWidth);
+    c.y += shift(c.y + top * c.z, h * c.z, view.clientHeight);
+    // With a selection that does not fit, its own card stays in sight.
+    const own = seats[0];
+    c.x += shift(c.x + (own.x - 24) * c.z, (own.w + 48) * c.z, view.clientWidth);
+    c.y += shift(c.y + (own.y - 24) * c.z, (own.h + 48) * c.z, view.clientHeight);
+    draw();
+  }, [fit]);
+  useImperativeHandle(ref, () => ({ reveal: settle }), [settle]);
 
-  // A change of size or of folded groups starts again from the whole chart. A new line does not move it.
-  const shape = `${codes.length}|${[...closed].sort().join('|')}`;
-  useLayoutEffect(fit, [fit, shape]);
+  // A change of size, of folded groups or of selection moves the chart. A change in a line does not.
+  const shape = `${codes.length}|${[...closed].sort().join('|')}|${selected ? (selected.kind === 'agent' ? selected.code : `${selected.a}|${selected.b}`) : ''}|${apart}`;
+  useLayoutEffect(settle, [settle, shape]);
   useEffect(() => {
     const box = frame.current;
     if (!box) return;
-    const watch = new ResizeObserver(() => fit());
+    const watch = new ResizeObserver(() => settle());
     watch.observe(box);
     // React listens to the wheel without permission to stop the page zoom.
     const wheel = (e: WheelEvent) => {
@@ -106,7 +148,7 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
     };
     box.addEventListener('wheel', wheel, { passive: false });
     return () => { watch.disconnect(); box.removeEventListener('wheel', wheel); release.current?.(); };
-  }, [fit, zoom]);
+  }, [settle, zoom]);
 
   const press = (e: ReactPointerEvent) => {
     if (e.button !== 0) return;
@@ -159,47 +201,64 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
     if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return;
     const act: Record<string, () => void> = {
       ArrowLeft: () => pan(60, 0), ArrowRight: () => pan(-60, 0), ArrowUp: () => pan(0, 60), ArrowDown: () => pan(0, -60),
-      '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2), 0: fit,
+      '+': () => zoom(1.2), '=': () => zoom(1.2), '-': () => zoom(1 / 1.2), 0: fit, Escape: onClear,
     };
     if (!act[e.key]) return;
     e.preventDefault();
     act[e.key]();
   };
 
-  const selected = data.agents.find((a) => picked({ kind: 'agent', code: a.code }))?.code;
-  const near = selected
-    ? new Set([selected, bossOf(draft, selected), ...teamOf(draft, codes, selected), ...linesOf(draft, selected).flatMap((k) => k.split('|'))].map((c) => c && placement.seat(c)))
-    : null;
-  const far = (a: string, b: string) => (selected !== undefined && a !== selected && b !== selected) || undefined;
+  const far = (a: string, b: string) => (near !== null && !pairs.includes(lineKey(draft, a, b))) || undefined;
   const dot = (a: string, b: string, x: number, y: number, chip: ReactNode) => (
     <UnstyledButton
-      key={`${a}|${b}`} className={css.dot} data-far={far(a, b)} style={{ left: x, top: y }} aria-current={picked({ kind: 'line', a, b }) || undefined} aria-label={directionWords(nameOf(a), nameOf(b), directionOf(draft, a, b))}
+      key={`${a}|${b}`} className={css.dot} data-far={far(a, b)} style={{ left: x, top: y }} aria-current={picked({ kind: 'line', a, b }) || undefined} aria-label={directionWords(nameOf(a), nameOf(b), liveDirection(data.agents, draft, a, b))}
       onClick={() => choose({ kind: 'line', a, b })} data-testid={`org-dot-${lineKey(draft, a, b)}`}
     >
       {chip}
     </UnstyledButton>
   );
-  const card = (code: string, sub: string) => (
+  /** What this card does with the selected agent, or with the other agent of the selected line. */
+  const roleOf = (code: string) => {
+    if (!selected || !near?.has(code) || code === center) return null;
+    const other = selected.kind === 'agent' ? selected.code : selected.a === code ? selected.b : selected.a;
+    const direction = liveDirection(data.agents, draft, code, other);
+    const words = roleWords(direction, nameOf(other));
+    return words && <span className={css.role} data-testid={`org-role-${code}`}><Arrow direction={direction} toward='right' /><span>{words}</span></span>;
+  };
+  // An agent without a boss and without a team is under the title of its area, so its card does not repeat the area.
+  const inTree = (code: string) => bossOf(draft, code) !== null || teamOf(draft, codes, code).length > 0;
+  const card = (code: string, move?: string) => (
     <>
-      <Face agent={agentOf(code)} code={code} name={nameOf(code)} size={40} />
+      <Badge agent={agentOf(code)} size={40} />
       <span className={css.words}>
         <span className={css.name}>{nameOf(code)}</span>
-        <span className={css.sub}>{sub}</span>
+        <span className={css.sub}>{move ?? (inTree(code) ? placeWords(agentOf(code)) : companyWords(agentOf(code)))}</span>
+        {!move && (roleOf(code) ?? <span className={css.talks} data-testid={`org-talks-${code}`}>{talkWords(data.agents, draft, code)}</span>)}
       </span>
     </>
   );
-  const subOf = (code: string) => {
-    if (lonely(screen, code)) return 'Sin líneas todavía';
-    const agent = agentOf(code);
-    return bossOf(draft, code) || teamOf(draft, codes, code).length ? agent.area ?? NO_AREA : operatorWords(agent.operator);
+  // The whole line opens its panel. It is for the pointer: the round button does the same for the keys and for a screen reader.
+  const wire = (a: string, b: string, path: string, visible: ReactNode) => (
+    <g key={`${a}|${b}`} className={css.wire} data-far={far(a, b)} data-hot={picked({ kind: 'line', a, b }) || undefined}>
+      {visible}
+      <path d={path} className={css.hit} onClick={() => choose({ kind: 'line', a, b })} data-testid={`org-hit-${lineKey(draft, a, b)}`} />
+    </g>
+  );
+  // Several rails share their start. The shortest one goes on top, so each part belongs to the nearest agent.
+  const reach = ({ boss, agent }: { boss: string; agent: string }) => {
+    const [from, to] = [placement.boxes[boss], placement.boxes[agent]];
+    return Math.abs(to.x - from.x) + Math.abs(to.y - from.y);
   };
+
+  // The legend explains only the marks that are on the screen.
+  const marks = new Set((near ? pairs.map((k) => k.split('|')) : placement.dots.map((o) => [o.boss, o.agent])).map(([a, b]) => liveDirection(data.agents, draft, a, b)));
 
   return (
     <div>
       <div
         ref={frame} className={css.canvas} data-panning={panning || undefined} tabIndex={0} role='group' data-testid='org-canvas'
         aria-label='Organigrama. Use las flechas para moverse y las teclas más y menos para acercar o alejar.'
-        onPointerDown={press} onKeyDown={keys} onDragStart={(e) => e.preventDefault()}
+        onPointerDown={press} onKeyDown={keys} onClick={(e) => { if (selected && !(e.target as Element).closest('button, path')) onClear(); }} onDragStart={(e) => e.preventDefault()}
         onClickCapture={(e) => { if (moved.current) { e.preventDefault(); e.stopPropagation(); moved.current = false; } }}
         // A card that takes the focus outside the window would scroll the frame and not the chart.
         onFocus={(e) => {
@@ -215,23 +274,20 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
         <div ref={world} className={css.world}>
           <svg width={placement.width} height={placement.height} aria-hidden>
             <defs>
-              <marker id='org-tip' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='11' markerHeight='11' markerUnits='userSpaceOnUse' orient='auto-start-reverse'>
+              <marker id='org-tip' viewBox='0 0 10 10' refX='9' refY='5' markerWidth='14' markerHeight='14' markerUnits='userSpaceOnUse' orient='auto-start-reverse'>
                 <path d='M0 0 10 5 0 10z' className={css.tip} />
               </marker>
             </defs>
-            {placement.links.map((l) => <path key={`${l.boss}|${l.agent}`} d={l.path} className={css.rail} />)}
+            {[...placement.links].sort((p, q) => reach(q) - reach(p)).map((l) => wire(l.boss, l.agent, l.path, <path d={l.path} className={css.rail} />))}
             {lines.map((l) => {
-              const direction = directionOf(draft, l.a, l.b);
-              return (
-                <path
-                  key={l.key} d={l.path} className={css.direct} data-far={far(l.a, l.b)} data-hot={picked({ kind: 'line', a: l.a, b: l.b }) || undefined}
-                  markerEnd={direction !== 'ba' ? 'url(#org-tip)' : undefined} markerStart={direction !== 'ab' ? 'url(#org-tip)' : undefined}
-                />
-              );
+              const direction = liveDirection(data.agents, draft, l.a, l.b);
+              return wire(l.a, l.b, l.path, (
+                <path d={l.path} className={css.direct} markerEnd={direction !== 'ba' ? 'url(#org-tip)' : undefined} markerStart={direction !== 'ab' ? 'url(#org-tip)' : undefined} />
+              ));
             })}
           </svg>
           {placement.headings.map((h) => (h.area ? (
-            <div key={h.text} className={css.head} style={{ left: h.x, top: h.y, width: h.w }}>
+            <div key={h.text} className={css.head} data-far={(near && !data.agents.some((a) => near.has(a.code) && !inTree(a.code) && (a.area || NO_AREA) === h.area)) || undefined} style={{ left: h.x, top: h.y, width: h.w }}>
               <UnstyledButton aria-expanded={!h.closed} onClick={() => onFold(areaKey(h.area!))}>
                 <IconChevronDown className={css.turn} size={16} aria-hidden />
                 <span>{h.text} <i>{h.count}</i></span>
@@ -240,10 +296,11 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
           ) : <div key={h.text} className={`${css.head} ${css.zone}`} style={{ left: h.x, top: h.y }}>{h.text} <i>{h.count}</i></div>))}
           {Object.entries(placement.boxes).map(([key, box]) => {
             if (box.kind === 'pack') {
-              const members = box.members ?? [];
+              const members = [...(box.members ?? [])].sort((a, b) => Number(near?.has(b) ?? 0) - Number(near?.has(a) ?? 0));
+              const linked = members.filter((c) => near?.has(c)).length;
               const area = key.slice(areaKey('').length);
               return (
-                <UnstyledButton key={key} className={css.pack} style={{ left: box.x, top: box.y }} aria-label={`Mostrar ${area}, ${members.length === 1 ? '1 agente' : `${members.length} agentes`}`} onClick={() => onFold(key)}>
+                <UnstyledButton key={key} className={css.pack} data-far={(near && !linked) || undefined} style={{ left: box.x, top: box.y }} aria-label={`Mostrar ${area}, ${members.length === 1 ? '1 agente' : `${members.length} agentes`}`} onClick={() => onFold(key)}>
                   {members.slice(0, 4).map((c) => <Face key={c} agent={agentOf(c)} code={c} name={nameOf(c)} size={28} />)}
                   <b>{members.length > 4 ? `y ${members.length - 4} más` : 'Mostrar'}</b>
                 </UnstyledButton>
@@ -251,32 +308,34 @@ export default function OrgCanvas({ screen, closed, onFold, onDrop, ref }: {
             }
             return (
               <UnstyledButton
-                key={key} className={css.card} style={{ left: box.x, top: box.y }} data-card={key} data-testid={`org-card-${key}`} data-fresh={lonely(screen, key) || undefined}
-                data-far={(near && !near.has(key)) || undefined} data-drop={drag?.over === key || undefined} aria-current={picked({ kind: 'agent', code: key }) || undefined}
+                key={key} className={css.card} style={{ left: box.x, top: box.y }} data-card={key} data-testid={`org-card-${key}`} data-fresh={partnersOf(data.agents, draft, key).length === 0 || undefined}
+                data-near={(near?.has(key) && key !== center) || undefined} data-far={(near && !near.has(key)) || undefined} data-drop={drag?.over === key || undefined} aria-current={picked({ kind: 'agent', code: key }) || undefined}
                 onClick={() => choose({ kind: 'agent', code: key })}
               >
-                {card(key, subOf(key))}
+                {card(key)}
               </UnstyledButton>
             );
           })}
-          {placement.dots.map((o) => dot(o.boss, o.agent, o.x, o.y, <Chip screen={screen} a={o.boss} b={o.agent} />))}
-          {lines.map((l) => dot(l.a, l.b, l.at[0], l.at[1], <span className={css.chip}>{directionOf(draft, l.a, l.b) === 'both' ? <IconArrowsLeftRight aria-hidden /> : <IconMessage aria-hidden />}</span>))}
+          {placement.dots.map((o) => dot(o.boss, o.agent, o.x, o.y, <Chip screen={screen} a={o.boss} b={o.agent} toward={o.flat ? 'right' : 'down'} />))}
+          {lines.map((l) => dot(l.a, l.b, l.at[0], l.at[1], <Chip screen={screen} a={l.a} b={l.b} toward={l.toward} />))}
           {placement.folds.map((f) => {
             const shut = closed.has(teamKey(f.code));
             return (
-              <UnstyledButton key={f.code} className={css.fold} style={{ left: f.x, top: f.y }} aria-expanded={!shut} aria-label={`${shut ? 'Mostrar' : 'Ocultar'} el equipo de ${nameOf(f.code)}`} onClick={() => onFold(teamKey(f.code))}>
+              <UnstyledButton key={f.code} className={css.fold} data-far={(near && !near.has(f.code)) || undefined} style={{ left: f.x, top: f.y }} aria-expanded={!shut} aria-label={`${shut ? 'Mostrar' : 'Ocultar'} el equipo de ${nameOf(f.code)}`} onClick={() => onFold(teamKey(f.code))}>
                 <IconChevronDown className={css.turn} size={20} aria-hidden />
                 {teamOf(draft, codes, f.code).length} a cargo
               </UnstyledButton>
             );
           })}
-          {drag && <div className={`${css.card} ${css.ghost}`} style={{ left: drag.x, top: drag.y }} aria-hidden>{card(drag.code, drag.over && !isUnder(draft, drag.over, drag.code) ? `Nuevo jefe: ${nameOf(drag.over)}` : subOf(drag.code))}</div>}
+          {drag && <div className={`${css.card} ${css.ghost}`} style={{ left: drag.x, top: drag.y }} aria-hidden>{card(drag.code, drag.over && !isUnder(draft, drag.over, drag.code) ? `Nuevo jefe: ${nameOf(drag.over)}` : undefined)}</div>}
         </div>
       </div>
       <div className={css.legend}>
-        <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h34' className={css.rail} /></svg>Jefe y equipo</span>
-        <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h25' className={css.direct} /><path d='M24 1l10 5-10 5z' className={css.tip} /></svg>Línea directa, sin jerarquía</span>
-        <span>La punta señala a quien responde</span>
+        {placement.links.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h34' className={css.rail} /></svg>Jefe y equipo</span>}
+        {lines.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h25' className={css.direct} /><path d='M22 0l12 6-12 6z' className={css.tip} /></svg>Línea directa, sin jerarquía</span>}
+        {(marks.has('ab') || marks.has('ba')) && <span><Arrow direction='ab' toward='right' />La flecha señala a quien responde</span>}
+        {marks.has('both') && <span><Arrow direction='both' toward='right' />Se preguntan</span>}
+        {marks.has('none') && <span><Arrow direction='none' />No se comunican</span>}
         <div className={css.zoom}>
           <UnstyledButton aria-label='Alejar' onClick={() => zoom(1 / 1.2)}><IconMinus size={20} aria-hidden /></UnstyledButton>
           <UnstyledButton aria-label='Acercar' onClick={() => zoom(1.2)}><IconPlus size={20} aria-hidden /></UnstyledButton>

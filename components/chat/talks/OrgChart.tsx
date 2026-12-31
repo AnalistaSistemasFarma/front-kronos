@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconHistory } from '@tabler/icons-react';
+import { IconArrowLeft, IconHistory } from '@tabler/icons-react';
 import toast from 'react-hot-toast';
 import PhoneScreenHeader from '../../ui/phone/PhoneScreenHeader';
-import { NO_AREA, areaKey, teamKey } from '../../../lib/agent-talks/org-layout';
-import { bossOf, canAsk, changesOf, directionOf, isBroken, isUnder, lineKey, lineOf, withBoss, withDirection, type OrgAgent, type OrgData, type OrgDraft } from '../../../lib/agent-talks/org-view';
-import OrgCanvas, { type CanvasHandle } from './OrgCanvas';
+import { NO_AREA, areaKey, holdersOf } from '../../../lib/agent-talks/org-layout';
+import { bossOf, canAsk, changesOf, isBroken, isUnder, lineKey, lineOf, partnersOf, searchText, withBoss, withLine, type OrgAgent, type OrgData, type OrgDraft } from '../../../lib/agent-talks/org-view';
+import OrgCanvas, { placeWords, type CanvasHandle } from './OrgCanvas';
 import { BossForm, Foot, HistoryList, LineForm, type BossMove, type NewLine } from './OrgDialogs';
 import OrgList, { OrgDuo } from './OrgList';
 import { AgentPanel, LinePanel, lineTitle, type OrgScreen, type Pick } from './OrgPanels';
@@ -21,7 +21,7 @@ type Refusal = { text: string; stale: boolean };
 type Failure = { title: string; text: string; again: boolean };
 
 const STALE = 'Otra persona cambió el organigrama. Recargue la página para ver los cambios.';
-const NO_AGENT: OrgAgent = { code: '', name: '', avatarUrl: null, avatarVersion: null, area: null, operator: null, connected: false, canReceive: false, blocked: false };
+const NO_AGENT: OrgAgent = { code: '', name: '', avatarUrl: null, avatarVersion: null, area: null, operator: null, connected: false, canReceive: false, blocked: false, companies: [], allCompanies: false };
 const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const counted = (n: number) => (n === 1 ? '1 cambio' : `${n} cambios`);
 
@@ -46,10 +46,13 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
   const [now, setNow] = useState(() => new Date());
   const [closed, setClosed] = useState<ReadonlySet<string> | null>(null);
   const [pick, setPick] = useState<Pick | null>(null);
+  /** What the selection opened. It closes again when the selection ends. */
+  const [peek, setPeek] = useState<ReadonlySet<string>>(new Set());
   const [back, setBack] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [question, setQuestion] = useState<Question | null>(null);
   const [saving, setSaving] = useState(false);
+  const [unblock, setUnblock] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const canvas = useRef<CanvasHandle>(null);
   const detail = useRef<HTMLDivElement>(null);
@@ -65,9 +68,14 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
   const dirty = useRef(false);
   dirty.current = count > 0;
 
-  const load = useCallback(async () => {
+  /** `drop`: the page has nothing true to show without the new data. The person never sees saved changes as pending ones. */
+  const load = useCallback(async (drop?: 'saved' | 'stale') => {
     const answer = await read();
-    if ('title' in answer) return setFailure(answer);
+    if ('title' in answer) {
+      setFailure(drop === 'saved' ? { title: 'Los cambios quedaron guardados', text: 'No se pudo recargar el organigrama.', again: true } : answer);
+      if (drop) setData(null);
+      return;
+    }
     setFailure(null);
     setNow(new Date());
     setData(answer);
@@ -107,22 +115,24 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
 
   const choose = (next: Pick, searched = false) => {
     const inside = detail.current?.contains(document.activeElement) ?? false;
-    setBack(!wide && inside && shown?.kind === 'agent' && next.kind === 'line' ? shown.code : null);
+    // The way back from a line goes to the agent that the person was reading.
+    setBack(next.kind !== 'line' || (!wide && !inside) ? null : shown?.kind === 'agent' ? shown.code : back);
     setPick(next);
+    if (data) setPeek(new Set((next.kind === 'agent' ? [next.code, ...partnersOf(data.agents, draft, next.code)] : [next.a, next.b]).flatMap((c) => holdersOf(data.agents, draft, c))));
     requestAnimationFrame(() => {
       if (inside || searched) detail.current?.focus({ preventScroll: true });
       detail.current?.closest('aside, section')?.scrollTo?.(0, 0);
-      if (next.kind === 'agent') canvas.current?.reveal(next.code);
+      canvas.current?.reveal();
     });
   };
-  const close = () => { setPick(null); setBack(null); };
+  const close = () => { setPick(null); setBack(null); setPeek(new Set()); };
   const changeBoss = (code: string, to?: string | null) => setQuestion({ kind: 'boss', code, to: to === undefined ? bossOf(draft, code) : to, add: true, drop: true });
   const addLine = (from: string) => setQuestion({ kind: 'add', from, to: '' });
 
   const header = (inner?: { search: boolean; create: boolean; history: boolean }) => (
     <PhoneScreenHeader
       title={wide ? 'Conversaciones entre agentes' : 'Agentes'} testId='org' tabs={tabs} search={search}
-      onSearch={inner?.search ? setSearch : undefined} searchPlaceholder='Buscar agente o área' searchLabel='Buscar agente o área'
+      onSearch={inner?.search ? setSearch : undefined} searchPlaceholder='Buscar agente, área o empresa' searchLabel='Buscar agente, área o empresa'
       options={inner?.history ? <Menu.Item leftSection={<IconHistory size={20} aria-hidden />} onClick={() => setQuestion({ kind: 'history' })}>Historial de cambios</Menu.Item> : undefined}
       create={inner?.create ? { label: 'Agregar línea', onClick: () => addLine(shown?.kind === 'agent' ? shown.code : ''), testId: 'org-add' } : undefined}
     />
@@ -149,18 +159,16 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
 
   const screen: OrgScreen = { data, draft, now, agentOf, nameOf, picked: (p) => shown !== null && same(shown, p), choose, edit, changeBoss, addLine };
   const wanted = plain(search.trim());
-  const found = wanted ? data.agents.filter((a) => plain(`${a.name} ${a.area ?? ''}`).includes(wanted)) : null;
-  const fold = (key: string) => setClosed((old) => { const next = new Set(old); if (!next.delete(key)) next.add(key); return next; });
+  const found = wanted ? data.agents.filter((a) => plain(searchText(a)).includes(wanted)) : null;
+  const open = wide ? new Set([...closed].filter((k) => !peek.has(k))) : closed;
+  const fold = (key: string) => {
+    const hide = !open.has(key);
+    setPeek((old) => new Set([...old].filter((k) => k !== key)));
+    setClosed((old) => { const next = new Set(old); if (hide) next.add(key); else next.delete(key); return next; });
+  };
 
   const goTo = (code: string) => {
     setSearch('');
-    setClosed((old) => {
-      const next = new Set(old);
-      next.delete(areaKey(agentOf(code).area || NO_AREA));
-      const seen = new Set<string>();
-      for (let boss = bossOf(draft, code); boss && !seen.has(boss); boss = bossOf(draft, boss)) { next.delete(teamKey(boss)); seen.add(boss); }
-      return next;
-    });
     // The result that had the focus goes away with the search.
     choose({ kind: 'agent', code }, true);
   };
@@ -183,13 +191,13 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
     edit((d) => {
       let next = withBoss(d, code, to);
       if (old && move.drop && lineOf(d, old, code)) next = { ...next, lines: next.lines.filter((l) => !(l.from === old && l.to === code)) };
-      if (to && move.add && !lineOf(next, to, code) && agentOf(code).canReceive) next = withDirection(next, to, code, lineOf(next, code, to) ? 'both' : 'ab', data);
+      if (to && move.add && !lineOf(next, to, code) && agentOf(code).canReceive) next = withLine(next, to, code, data.topics, data);
       return next;
     }, to ? `${nameOf(code)} queda a cargo de ${nameOf(to)}` : `${nameOf(code)} queda sin jefe`);
   };
   const lineDone = ({ from, to }: NewLine) => {
     setQuestion(null);
-    edit((d) => withDirection(d, from, to, directionOf(d, from, to) === 'ba' ? 'both' : 'ab', data), `Nueva línea: ${canAsk(nameOf(from), nameOf(to))}`);
+    edit((d) => withLine(d, from, to, data.topics, data), `Nueva línea: ${canAsk(nameOf(from), nameOf(to))}`);
     choose({ kind: 'line', a: from, b: to });
   };
   const review = () => {
@@ -199,18 +207,20 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
       return void toast.error('Falta un tema o una fecha válida en esta línea.');
     }
     setRefusal(null);
+    setUnblock(false);
     setQuestion({ kind: 'review' });
   };
   const save = async () => {
-    if (busy.current || !changes) return;
+    if (busy.current || !changes || (changes.unblocks.length > 0 && !unblock)) return;
     busy.current = true;
     setSaving(true);
     setRefusal(null);
-    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'org-save', ...changes.save, confirmed: true }) }).catch(() => null);
+    const lines = changes.save.lines.map((l) => (changes.unblocks.some((p) => p.from === l.from && p.to === l.to) ? { ...l, unblock: true } : l));
+    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'org-save', ...changes.save, lines, confirmed: true }) }).catch(() => null);
     const body = (await res?.json().catch(() => null)) as { error?: string } | null;
     if (res?.ok) {
       forgetUndo();
-      await load();
+      await load('saved');
       setQuestion(null);
       toast.success('Cambios guardados. Quedan en el historial.');
       onSaved();
@@ -220,21 +230,26 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
   };
   const discard = () => { forgetUndo(); setDraft({ bosses: data.bosses, lines: data.lines }); setQuestion(null); };
 
-  const title = !shown ? 'Elija un agente o una línea' : shown.kind === 'agent' ? nameOf(shown.code) : lineTitle(screen, ...(lineKey(draft, shown.a, shown.b).split('|') as [string, string]));
+  const title = !shown ? 'Elija un agente' : shown.kind === 'agent' ? nameOf(shown.code) : lineTitle(screen, ...(lineKey(draft, shown.a, shown.b).split('|') as [string, string]));
   const body = !shown ? (
     <>
-      <p className={css.note}>Aquí se ve quién puede preguntarle a quién. Sin línea, dos agentes no se comunican.</p>
+      <p className={css.note}>Al elegirlo se ve a quién le puede preguntar y quién le puede preguntar. Sin línea, dos agentes no se comunican.</p>
       {data.canEdit && <p className={css.note}>Para cambiar el jefe, arrastre una tarjeta sobre otra o use Cambiar jefe.</p>}
     </>
   ) : shown.kind === 'agent' ? <AgentPanel screen={screen} code={shown.code} title={wide ? <h2>{title}</h2> : undefined} /> : (() => {
     const [a, b] = lineKey(draft, shown.a, shown.b).split('|');
     return <LinePanel screen={screen} a={a} b={b} />;
   })();
+  const wayBack = (
+    <UnstyledButton className={`${base.textButton} ${css.back}`} onClick={() => (back ? choose({ kind: 'agent', code: back }) : close())} data-testid='org-back'>
+      <IconArrowLeft size={18} aria-hidden />{back ? `Volver a ${nameOf(back)}` : 'Ver todo el organigrama'}
+    </UnstyledButton>
+  );
   const questionTitle = !question ? '' : question.kind === 'boss' ? `Jefe de ${nameOf(question.code)}` : { add: 'Agregar línea', review: 'Revisar cambios', discard: '¿Descartar los cambios?', history: 'Historial de cambios' }[question.kind];
 
   const main = duo ? <OrgDuo screen={screen} /> : wide ? (
     <OrgCanvas
-      ref={canvas} screen={screen} closed={closed} onFold={fold}
+      ref={canvas} screen={screen} closed={open} selected={shown} onClear={close} onFold={fold}
       onDrop={(code, boss) => (isUnder(draft, boss, code) ? toast(`${nameOf(boss)} está a cargo de ${nameOf(code)}. No puede ser su jefe.`) : changeBoss(code, boss))}
     />
   ) : <OrgList screen={screen} closed={closed} onFold={fold} found={found} />;
@@ -247,7 +262,7 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
           {found.slice(0, 8).map((a) => (
             <UnstyledButton key={a.code} onClick={() => goTo(a.code)}>
               <Face agent={a} code={a.code} name={a.name} size={28} />
-              <span className={css.words}><span>{a.name}</span><span className={css.sub}>{a.area ?? NO_AREA}</span></span>
+              <span className={css.words}><span>{a.name}</span><span className={css.sub}>{placeWords(a)}</span></span>
             </UnstyledButton>
           ))}
           {!found.length && <p role='status'>Ningún agente coincide.</p>}
@@ -260,6 +275,7 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
       {wide && (
         <aside className={css.panel} aria-label='Detalle'>
           <div ref={detail} tabIndex={-1} className={css.detail}>
+            {!duo && shown && wayBack}
             {shown?.kind !== 'agent' && <h2>{title}</h2>}
             {body}
           </div>
@@ -278,7 +294,7 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
       {!wide && (
         <Dialog wide={false} opened={visible && shown !== null && question === null} onClose={close} title={title}>
           <div ref={detail} tabIndex={-1} className={css.detail}>
-            {back && <UnstyledButton className={base.textButton} onClick={() => choose({ kind: 'agent', code: back })}>Volver a {nameOf(back)}</UnstyledButton>}
+            {back && wayBack}
             {body}
           </div>
         </Dialog>
@@ -291,11 +307,17 @@ export default function OrgChart({ visible, tabs, onSaved }: { visible: boolean;
           {question?.kind === 'review' && (
             <>
               <ul className={css.log}>{changes?.words.map((w) => <li key={w}>{w}</li>)}</ul>
+              {changes && changes.unblocks.length > 0 && (
+                <label className={css.pick}>
+                  <input type='checkbox' checked={unblock} onChange={(e) => setUnblock(e.currentTarget.checked)} data-testid='org-unblock' />
+                  <span>{changes.unblocks.length === 1 ? 'Confirmo que se quita este bloqueo' : `Confirmo que se quitan ${changes.unblocks.length} bloqueos`}<small>{changes.unblocks.map((p) => canAsk(nameOf(p.from), nameOf(p.to))).join('. ')}</small></span>
+                </label>
+              )}
               {refusal && <p className={css.bad} role='alert'>{refusal.text}</p>}
               <Foot cancel='Seguir editando' onCancel={() => { if (!saving) setQuestion(null); }}>
                 {refusal?.stale
-                  ? <UnstyledButton className={base.primary} onClick={() => { discard(); void load(); }}>Descartar y recargar</UnstyledButton>
-                  : <UnstyledButton className={base.primary} disabled={saving} onClick={() => void save()} data-testid='org-save'>{saving ? 'Guardando…' : refusal ? 'Intentar de nuevo' : 'Guardar'}</UnstyledButton>}
+                  ? <UnstyledButton className={base.primary} onClick={() => { discard(); void load('stale'); }}>Descartar y recargar</UnstyledButton>
+                  : <UnstyledButton className={base.primary} disabled={saving || (changes !== null && changes.unblocks.length > 0 && !unblock)} onClick={() => void save()} data-testid='org-save'>{saving ? 'Guardando…' : refusal ? 'Intentar de nuevo' : 'Guardar'}</UnstyledButton>}
               </Foot>
             </>
           )}

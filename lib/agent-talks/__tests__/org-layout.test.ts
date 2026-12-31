@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { areaKey, NO_AREA, place, route, teamKey, type Placement } from '../org-layout';
-import type { OrgAgent, OrgDraft, OrgLine } from '../org-view';
+import { areaKey, fitsTogether, holdersOf, isClean, NO_AREA, place, placeAround, route, teamKey, type Placement, type RoutedLine } from '../org-layout';
+import { linesOf, type OrgAgent, type OrgDraft, type OrgLine } from '../org-view';
 
-const agent = (code: string, area: string | null = null): OrgAgent => ({ code, name: code, avatarUrl: null, avatarVersion: null, area, operator: null, connected: true, canReceive: true, blocked: false });
+const agent = (code: string, area: string | null = null): OrgAgent => ({ code, name: code, avatarUrl: null, avatarVersion: null, area, operator: null, connected: true, canReceive: true, blocked: false, companies: [], allCompanies: false });
 const line = (from: string, to: string): OrgLine => ({ from, to, allTopics: true, topics: [], maxPerDay: 20, endsAt: null });
 const none = new Set<string>();
 
@@ -40,16 +40,77 @@ describe('place', () => {
 });
 
 describe('route', () => {
-  it('draws each pair once, and leaves the line between a boss and its team to the hierarchy', () => {
-    const codes = agents.map((a) => a.code);
-    const both = { ...draft, lines: [...draft.lines, line('c', 'b')] };
-    const lines = route(place(agents, both, none), both, codes);
-    expect(lines.map((l) => l.key).sort()).toEqual(['b|c', 'e|s1', 's2|s7']);
-    expect(lines.every((l) => /^M.*L/.test(l.path) && !l.path.includes('NaN'))).toBe(true);
+  const codes = agents.map((a) => a.code);
+  const drawn = (d: OrgDraft, keys: string[], closed: ReadonlySet<string> = none) => route(place(agents, d, closed), d, codes, keys);
+  /** The cards that a line runs over. */
+  const crossed = (lines: RoutedLine[], { boxes }: Placement) => lines.flatMap((l) => l.points.slice(1).flatMap(([x, y], i) => {
+    const [p, q] = l.points[i];
+    return Object.keys(boxes).filter((k) => {
+      const b = boxes[k];
+      return Math.max(x, p) > b.x && Math.min(x, p) < b.x + b.w && Math.max(y, q) > b.y && Math.min(y, q) < b.y + b.h;
+    });
+  }));
+
+  it('draws only the pairs that it gets, and says where the second agent is', () => {
+    const [one, ...rest] = drawn(draft, ['s2|s7']);
+    expect(rest).toEqual([]);
+    expect(one).toMatchObject({ a: 's2', b: 's7', key: 's2|s7' });
+    expect(one.path).toMatch(/^M.*L/);
+    expect(one.path).not.toContain('NaN');
+    expect(['up', 'down', 'left', 'right']).toContain(one.toward);
+    expect(drawn(draft, [])).toEqual([]);
+  });
+  it('the lines of an agent do not cross, run together or pass over a card', () => {
+    const placed = place(agents, draft, none);
+    for (const keys of [['s0|s1', 's1|s2'], ['s0|s4', 's0|s1'], ['b|s0'], ['e|s1']]) {
+      const lines = route(placed, draft, codes, keys);
+      expect(lines.map((l) => l.key).sort()).toEqual([...keys].sort());
+      expect(isClean(lines.map((l) => l.points), [])).toBe(true);
+      expect(crossed(lines, placed)).toEqual([]);
+    }
+  });
+  it('draws all the lines or none: never a tangle with a missing line', () => {
+    const star = (count: number) => Array.from({ length: count }, (_, i) => `s0|s${i + 1}`);
+    for (let count = 1; count <= 11; count++) expect([0, count]).toContain(drawn(draft, star(count)).length);
+    expect(drawn(draft, star(5))).toEqual([]);
+  });
+  it('one agent with nine lines among 25 agents: no drawing, and the groups hold every partner', () => {
+    const many = Array.from({ length: 25 }, (_, i) => agent(`m${i}`, `Area ${i % 6}`));
+    const partners = many.slice(1, 10).map((a) => a.code);
+    const star: OrgDraft = { bosses: {}, lines: partners.map((c, i) => (i % 2 ? line('m0', c) : line(c, 'm0'))) };
+    expect(linesOf(star, 'm0')).toHaveLength(9);
+    expect(route(place(many, star, none), star, many.map((a) => a.code), linesOf(star, 'm0'))).toEqual([]);
+    const around = placeAround('m0', [{ text: 'One', codes: partners.slice(0, 5) }, { text: 'Two', codes: partners.slice(5) }, { text: 'Empty', codes: [] }]);
+    expect(Object.keys(around.boxes).sort()).toEqual(['m0', ...partners].sort());
+    expect(overlaps(around)).toEqual([]);
+    expect(around.headings.map((h) => [h.text, h.count])).toEqual([['One', 5], ['Two', 4]]);
+    expect(fitsTogether(around, ['m0', ...partners])).toBe(true);
   });
   it('draws no line inside a closed team', () => {
-    const inside = { ...draft, lines: [line('d', 'top'), line('a', 'e')] };
-    const closed = new Set([teamKey('a')]);
-    expect(route(place(agents, inside, closed), inside, agents.map((a) => a.code)).map((l) => l.key)).toEqual(['d|top']);
+    expect(drawn(draft, ['d|e'], new Set([teamKey('a')]))).toEqual([]);
+  });
+});
+
+describe('isClean', () => {
+  it('refuses a crossing, two lines that look like one, and a line over the hierarchy', () => {
+    const flat = (y: number): Array<[number, number]> => [[0, y], [100, y]];
+    expect(isClean([flat(0), flat(40)], [])).toBe(true);
+    expect(isClean([flat(0), flat(5)], [])).toBe(false);
+    expect(isClean([flat(0), [[50, -20], [50, 20]]], [])).toBe(false);
+    expect(isClean([flat(0)], [[[20, 3], [80, 3]]])).toBe(false);
+  });
+});
+
+describe('what a selection needs to be on screen', () => {
+  it('knows the area and every team that can hide an agent', () => {
+    expect(holdersOf(agents, draft, 'e')).toEqual([areaKey(NO_AREA), teamKey('d'), teamKey('a'), teamKey('top')]);
+    expect(holdersOf(agents, draft, 's0')).toEqual([areaKey('Compras')]);
+  });
+  it('knows when two agents are too far apart to read', () => {
+    const wide = Array.from({ length: 12 }, (_, i) => agent(`w${i}`));
+    const bosses = Object.fromEntries(wide.slice(1).map((a) => [a.code, 'w0']));
+    const placed = place(wide, { bosses, lines: [] }, none);
+    expect(fitsTogether(placed, ['w1', 'w2'])).toBe(true);
+    expect(fitsTogether(placed, ['w1', 'w11'])).toBe(false);
   });
 });

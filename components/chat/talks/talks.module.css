@@ -137,6 +137,16 @@
   color: var(--talk-muted);
 }
 
+.mark {
+  width: 40px;
+  height: 24px;
+  padding: 2px 3px;
+  border: 1px solid var(--talk-border);
+  border-radius: 6px;
+  background: #fff;
+  object-fit: contain;
+}
+
 .main {
   display: flex;
   flex: 1;

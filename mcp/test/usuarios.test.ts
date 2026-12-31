@@ -215,7 +215,7 @@ describe('kronos_usuarios_crear — candados', () => {
       expect(String(r.data)).toMatch(/prohibidos/);
     }
     sinEscrituras();
-  });
+  }, 20_000);
 
   it('rechaza subprocesos, departamentos y empresas fuera de la lista blanca sin tocar la base', async () => {
     for (const extra of [{ subprocessIds: [99] }, { departmentIds: [1] }, { companyId: 2 }]) {

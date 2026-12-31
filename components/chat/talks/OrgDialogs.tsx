@@ -3,8 +3,9 @@
 import type { ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { NO_AREA } from '../../../lib/agent-talks/org-layout';
-import { bossOf, canAsk, isUnder, lineOf, type OrgAgent, type OrgHistory } from '../../../lib/agent-talks/org-view';
-import type { OrgScreen } from './OrgPanels';
+import { bossOf, canAsk, isUnder, lineOf, problemOf, ruleWords, withLine, type OrgAgent, type OrgHistory } from '../../../lib/agent-talks/org-view';
+import { BlockNote, type OrgScreen } from './OrgPanels';
+import { Face } from './parts';
 import css from './orgChart.module.css';
 import base from './talks.module.css';
 
@@ -21,20 +22,30 @@ export function Foot({ cancel, onCancel, children }: { cancel: string; onCancel:
 }
 
 function AgentSelect({ label, value, empty, agents, off, onPick, testId }: { label: string; value: string; empty: string; agents: OrgAgent[]; off: (a: OrgAgent) => boolean; onPick: (code: string) => void; testId: string }) {
+  const chosen = agents.find((a) => a.code === value);
   const areas = [...new Set(agents.map((a) => a.area || NO_AREA))].sort((a, b) => Number(a === NO_AREA) - Number(b === NO_AREA) || a.localeCompare(b, 'es'));
   return (
     <label className={base.field}>
       <span>{label}</span>
-      <select value={value} onChange={(e) => onPick(e.currentTarget.value)} data-testid={testId}>
-        <option value=''>{empty}</option>
-        {areas.map((area) => (
-          <optgroup key={area} label={area}>
-            {agents.filter((a) => (a.area || NO_AREA) === area).sort((a, b) => a.name.localeCompare(b.name, 'es')).map((a) => <option key={a.code} value={a.code} disabled={off(a)}>{a.name}</option>)}
-          </optgroup>
-        ))}
-      </select>
+      <span className={css.chooser}>
+        {chosen && <Face agent={chosen} code={chosen.code} name={chosen.name} size={40} />}
+        <select value={value} onChange={(e) => onPick(e.currentTarget.value)} data-testid={testId}>
+          <option value=''>{empty}</option>
+          {areas.map((area) => (
+            <optgroup key={area} label={area}>
+              {agents.filter((a) => (a.area || NO_AREA) === area).sort((a, b) => a.name.localeCompare(b.name, 'es')).map((a) => <option key={a.code} value={a.code} disabled={off(a)}>{a.name}</option>)}
+            </optgroup>
+          ))}
+        </select>
+      </span>
     </label>
   );
+}
+
+/** The rules that this line would really have. With a line in the other direction they are not the usual ones. */
+function newRules({ data, draft }: OrgScreen, from: string, to: string): string {
+  const line = lineOf(withLine(draft, from, to, data.topics, data), from, to)!;
+  return `${ruleWords(line, data.topics)}. ${problemOf(line, data.topics, new Date()).topics ? 'Elija los temas antes de guardar.' : 'Puede ajustarla después.'}`;
 }
 
 /** Another boss moves the card and the team. The lines change only when the person leaves the boxes marked. */
@@ -55,9 +66,10 @@ export function BossForm({ screen, move, onMove, onCancel, onDone }: { screen: O
             : !screen.agentOf(code).canReceive ? <p className={css.note}>{name} no recibe preguntas. No se agrega ninguna línea.</p> : (
               <label className={css.pick}>
                 <input type='checkbox' checked={move.add} onChange={(e) => onMove({ ...move, add: e.currentTarget.checked })} />
-                <span>Agregar la línea: {canAsk(nameOf(to), name)}<small>Todos los temas, sin vencimiento. Puede ajustarla después.</small></span>
+                <span>Agregar la línea: {canAsk(nameOf(to), name)}<small>{newRules(screen, to, code)}</small></span>
               </label>
             ))}
+          {to && move.add && screen.agentOf(code).canReceive && !lineOf(draft, to, code) && <BlockNote screen={screen} from={to} to={code} />}
           {old && lineOf(draft, old, code) && (
             <label className={css.pick}>
               <input type='checkbox' checked={move.drop} onChange={(e) => onMove({ ...move, drop: e.currentTarget.checked })} />
@@ -85,6 +97,8 @@ export function LineForm({ screen, line, onLine, onCancel, onDone }: { screen: O
       <AgentSelect label='Quién responde' value={to} empty='Elija un agente' agents={data.agents} off={(a) => a.code === from || !a.canReceive} onPick={(code) => onLine({ ...line, to: code })} testId='org-to' />
       {closed.length > 0 && <p className={css.note}>{closed.join(', ')} no {closed.length > 1 ? 'se pueden' : 'se puede'} elegir para responder. Solo {closed.length > 1 ? 'reciben' : 'recibe'} reportes.</p>}
       {there && <p className={css.bad} role='alert'>Esta línea ya existe.</p>}
+      {from && to && !there && <p className={css.note}>{newRules(screen, from, to)}</p>}
+      {from && to && !there && <BlockNote screen={screen} from={from} to={to} />}
       <Foot cancel='Cancelar' onCancel={onCancel}>
         <UnstyledButton className={base.primary} disabled={!from || !to || there} onClick={onDone} data-testid='org-add-done'>Agregar</UnstyledButton>
       </Foot>

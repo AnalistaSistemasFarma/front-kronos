@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import catalog from '../../agent-access/function-catalog.json';
 import { hasPersonalData } from '../personal-data';
 import {
-  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
+  ANY_TOPIC, canAlways, cardHash, CLOSED_TOPICS, DEFAULT_PER_DAY, generalFor, isExplicit, isSamePermission, limitsOf, questionHash, routeOf, TOPICS, validateAsk, validatePermission, withTopic, type Permission,
 } from '../rules';
 import phrases from './personal-data-phrases.json';
 import { followsReports, readersOf, receivers, reportersFor, talkSettings } from '../settings';
@@ -171,6 +171,21 @@ it('changes the hash of a card when a question arrives or changes', () => {
   expect(cardHash(9, one)).not.toBe(cardHash(8, one));
   const base = { to: 'x', topic: 'sales', company: 'RYAN', question: 'q' };
   expect(questionHash(base)).not.toBe(questionHash({ ...base, company: 'FARMA' }));
+});
+
+describe('isSamePermission', () => {
+  it('compares every rule, and a new permission with nothing', () => {
+    expect(isSamePermission(permission(), { ...permission(), to: 'other' })).toBe(true);
+    for (const more of [{ blocked: true }, { allTopics: true }, { maxPerDay: 6 }, { endsAt: null }, { topics: [{ topic: 'sales', companies: ['RYAN'] }] }]) expect(isSamePermission(permission(more), { ...permission(), to: 'other' })).toBe(false);
+    expect(isSamePermission(null, null)).toBe(true);
+    expect(isSamePermission(permission(), null)).toBe(false);
+    for (const seen of [undefined, 'x']) expect(isSamePermission(null, seen)).toBe(false);
+  });
+  it('the row of every agent without a block counts as no permission', () => {
+    expect(isSamePermission(permission({ idTo: null }), null)).toBe(true);
+    expect(isSamePermission(permission({ idTo: null, blocked: true }), null)).toBe(false);
+    expect(isSamePermission(null, { ...permission(), to: null })).toBe(true);
+  });
 });
 
 describe('hasPersonalData', () => {

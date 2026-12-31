@@ -30,6 +30,8 @@ const NOW = '2030-01-10T12:00:00.000Z';
 const agent = (id: number, code: string, more: object = {}) => ({ id, code, name: code.toUpperCase(), avatarUrl: null, avatarAt: null, operator: null, area: null, known: 1, connected: 1, now: NOW, ...more });
 const AGENTS = [agent(1, 'boss'), agent(2, 'a', { operator: ' Person One ', area: 'Compras' }), agent(3, 'b', { connected: 0 }), agent(4, 'waiting', { known: 0 })];
 const row = { from_code: 'boss', to_code: 'a', id_to: 2, is_blocked: false, all_topics: true, topics_json: '[]', max_per_day: 50, ends_at: null };
+const LINK = { agent: 'a', boss: 'boss', agentName: 'A', bossName: 'BOSS' };
+const COMPANIES = [{ agent: 'a', company: 'GSS ', total: 3 }, { agent: 'a', company: 'RYAN', total: 3 }];
 const permission = { from: 'boss', to: 'a', idTo: 2, blocked: false, allTopics: true, topics: [], maxPerDay: 50, endsAt: null };
 const version = orgVersion({ bosses: { a: 'boss' }, permissions: [permission] });
 const script = (part: string, ...sets: unknown[][]) => db.scripts.unshift([part, sets]);
@@ -42,7 +44,7 @@ beforeEach(() => {
   script('OBJECT_ID', [{ id: 1 }]);
   script('sp_getapplock', [{ held: 0 }]);
   script('SELECT id_agent AS id, code FROM dbo.agent', AGENTS.map(({ id, code }) => ({ id, code })));
-  script('DECLARE @area', AGENTS, [row], [{ agent: 'a', boss: 'boss' }]);
+  script('DECLARE @area', AGENTS, [row], [LINK], COMPANIES);
 });
 
 describe('readOrg', () => {
@@ -57,9 +59,26 @@ describe('readOrg', () => {
     script('DECLARE @area', AGENTS, [{ ...row, to_code: null, id_to: null }, { ...row, is_blocked: true }, { ...row, to_code: 'b', id_to: 3, ends_at: '2030-01-01T00:00:00.000Z' }], []);
     expect((await readOrg(SETTINGS)).lines).toEqual([]);
   });
+  it('shows the registered companies, the main one first, and only as information', async () => {
+    const org = await readOrg(SETTINGS);
+    expect(org.agents[1]).toMatchObject({ companies: ['GSS', 'RYAN'], allCompanies: false });
+    expect(org.agents[2]).toMatchObject({ companies: [], allCompanies: false });
+    script('DECLARE @area', AGENTS, [row], [LINK], COMPANIES.map((c) => ({ ...c, total: 2 })));
+    const all = await readOrg(SETTINGS);
+    expect(all.agents[1].allCompanies).toBe(true);
+    expect([all.version, all.lines]).toEqual([org.version, org.lines]);
+    expect(db.log.find((q) => q.text.includes('dbo.agent_company'))?.text).toContain('ORDER BY ac.is_primary DESC');
+  });
+  it('says which directions a person closed', async () => {
+    script('DECLARE @area', AGENTS, [{ ...row, is_blocked: true }, { ...row, to_code: null, id_to: null, is_blocked: true }, { ...row, from_code: 'a', to_code: 'waiting', is_blocked: true }], [LINK]);
+    expect((await readOrg(SETTINGS)).blocked).toEqual([{ from: 'boss', to: 'a' }]);
+  });
   it('never sends the address of the person that changed a line', async () => {
-    script('FROM dbo.agent_talk_log', [{ from: 'A', to: 'B', before_json: null, after_json: JSON.stringify(permission), by: null, at: NOW }, { from: 'A', to: 'B', before_json: null, after_json: '{', by: 'X', at: NOW }]);
-    expect((await readOrg(SETTINGS)).history).toEqual([{ at: NOW, by: 'Instalación', text: 'A puede preguntarle a B. Todos los temas, sin vencimiento' }]);
+    const entry = { from: 'A', to: 'B', before_json: null, after_json: JSON.stringify(permission), by: null, installed: 0, at: NOW };
+    script('FROM dbo.agent_talk_log', [{ ...entry, installed: 1 }, entry, { ...entry, by: ' Person ' }, { ...entry, after_json: '{', by: 'X' }]);
+    const { history } = await readOrg(SETTINGS);
+    expect(history.map((h) => h.by)).toEqual(['Instalación', 'Persona no disponible', 'Person']);
+    expect(history[0]).toEqual({ at: NOW, by: 'Instalación', text: 'A le puede preguntar a B. Todos los temas, sin vencimiento' });
   });
   it('says that it is not installed', async () => {
     script('OBJECT_ID', [{ id: null }]);
@@ -91,6 +110,13 @@ describe('saveOrg', () => {
   it('saves nothing over the work of another person', async () => {
     await expect(save({ version: 'old', lines: [line('a', 'b')] })).rejects.toMatchObject({ status: 409 });
     expect([written('dbo.agent_talk_permission'), db.commits, db.rollbacks]).toEqual([[], 0, 1]);
+  });
+  it('names the inactive agent that closes a circle', async () => {
+    const links = [LINK, { agent: 'gone', boss: 'b', agentName: 'Gone Agent', bossName: 'B' }, { agent: 'boss', boss: 'gone', agentName: 'BOSS', bossName: 'Gone Agent' }];
+    script('DECLARE @area', AGENTS, [row], links);
+    const current = orgVersion({ bosses: { a: 'boss', gone: 'b', boss: 'gone' }, permissions: [permission] });
+    await expect(save({ version: current, bosses: [{ agent: 'b', boss: 'a' }] })).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Gone Agent') });
+    expect(written('dbo.agent_hierarchy')).toEqual([]);
   });
   it('one wrong change stops all of them', async () => {
     await expect(save({ bosses: [{ agent: 'b', boss: 'a' }], lines: [line('a', 'boss')] })).rejects.toMatchObject({ status: 400 });

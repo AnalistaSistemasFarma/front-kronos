@@ -30,12 +30,15 @@ const READ = `
   FROM dbo.agent a LEFT JOIN dbo.agent_talk_presence p ON p.id_agent = a.id_agent WHERE a.is_active = 1 ORDER BY a.display_name, a.code;
   SELECT f.code AS from_code, t.code AS to_code, p.id_to, p.is_blocked, p.all_topics, p.topics_json, p.max_per_day, ${iso('p.ends_at')} AS ends_at
   FROM dbo.agent_talk_permission p JOIN dbo.agent f ON f.id_agent = p.id_from LEFT JOIN dbo.agent t ON t.id_agent = p.id_to;
-  SELECT a.code AS agent, b.code AS boss FROM dbo.agent_hierarchy h JOIN dbo.agent a ON a.id_agent = h.id_agent JOIN dbo.agent b ON b.id_agent = h.id_boss;`;
+  SELECT a.code AS agent, b.code AS boss, a.display_name AS agentName, b.display_name AS bossName FROM dbo.agent_hierarchy h JOIN dbo.agent a ON a.id_agent = h.id_agent JOIN dbo.agent b ON b.id_agent = h.id_boss;
+  SELECT a.code AS agent, c.company, (SELECT COUNT(*) FROM dbo.company) AS total FROM dbo.agent_company ac
+  JOIN dbo.company c ON c.id_company = ac.id_company JOIN dbo.agent a ON a.id_agent = ac.id_agent WHERE a.is_active = 1 ORDER BY ac.is_primary DESC, c.company;`;
 
 /** The agents of the chart: the ones that already connected, and the ones that have a line or a place in the hierarchy. */
 async function readState(request: Request) {
   const r = await request().query(READ);
-  const [agents, rows, links] = r.recordsets as unknown as [AgentRow[], Array<PermissionRow & { from_code: string; to_code: string | null }>, Array<{ agent: string; boss: string }>];
+  // The companies are information for the person: no permission reads them.
+  const [agents, rows, links, companies = []] = r.recordsets as unknown as [AgentRow[], Array<PermissionRow & { from_code: string; to_code: string | null }>, Array<{ agent: string; boss: string; agentName: string; bossName: string }>, Array<{ agent: string; company: string; total: number }>?];
   const now = new Date(agents[0]?.now ?? Date.now());
   const permissions: OrgPermission[] = rows.map((x) => ({ ...toPermission(x), from: x.from_code, to: x.to_code }));
   const active = new Set(agents.map((a) => a.code));
@@ -44,8 +47,13 @@ async function readState(request: Request) {
   const bosses = Object.fromEntries(links.filter((l) => active.has(l.agent) && active.has(l.boss)).map((l) => [l.agent, l.boss]));
   const lines = permissions.filter((p) => isLine(p, now)).filter((p) => active.has(p.from) && active.has(p.to));
   const used = new Set([...lines.flatMap((l) => [l.from, l.to]), ...Object.entries(bosses).flat()]);
-  return { now, permissions, stored, bosses, lines, version: orgVersion({ bosses: stored, permissions }), agents: agents.filter((a) => a.known === 1 || used.has(a.code)) };
+  return {
+    now, permissions, stored, bosses, lines, version: orgVersion({ bosses: stored, permissions }), agents: agents.filter((a) => a.known === 1 || used.has(a.code)), companies,
+    names: Object.fromEntries(links.flatMap((l) => [[l.agent, l.agentName], [l.boss, l.bossName]])) as Record<string, string>,
+  };
 }
+
+const companiesOf = (rows: Array<{ company: string; total: number }>) => ({ companies: rows.map((c) => c.company.trim()), allCompanies: rows.length > 1 && rows.length === rows[0].total });
 
 const parsed = (json: string | null): unknown => {
   try {
@@ -57,13 +65,14 @@ const parsed = (json: string | null): unknown => {
 
 /** The last changes with the names of the people. An address never leaves the server. */
 async function readHistory(request: Request): Promise<OrgHistory[]> {
-  const r = await request().query<{ from: string; to: string | null; before_json: string | null; after_json: string; by: string | null; at: string }>(`
+  const r = await request().query<{ from: string; to: string | null; before_json: string | null; after_json: string; by: string | null; installed: number; at: string }>(`
     SELECT TOP (${HISTORY}) f.display_name AS [from], t.display_name AS [to], l.before_json, l.after_json, ${iso('l.changed_at')} AS at,
-      (SELECT TOP (1) u.name FROM dbo.[user] u WHERE LOWER(u.email) = LOWER(l.changed_by)) AS [by]
+      (SELECT TOP (1) u.name FROM dbo.[user] u WHERE LOWER(u.email) = LOWER(l.changed_by)) AS [by],
+      CASE WHEN l.changed_by IN (N'agent-org-chart', N'agent-org-chart-rollback') THEN 1 ELSE 0 END AS installed
     FROM dbo.agent_talk_log l JOIN dbo.agent f ON f.id_agent = l.id_from LEFT JOIN dbo.agent t ON t.id_agent = l.id_to ORDER BY l.id_log DESC;`);
   return r.recordset.flatMap((x) => {
     const text = historyWords({ from: x.from, to: x.to, before: parsed(x.before_json), after: parsed(x.after_json) }, [...TOPICS]);
-    return text ? [{ at: x.at, by: x.by?.trim() || 'Instalación', text }] : [];
+    return text ? [{ at: x.at, by: x.by?.trim() || (x.installed === 1 ? 'Instalación' : 'Persona no disponible'), text }] : [];
   });
 }
 
@@ -74,10 +83,13 @@ export async function readOrg(settings: TalkSettings): Promise<Omit<OrgData, 'ca
     const agents: OrgAgent[] = state.agents.map((a) => ({
       code: a.code, name: a.name, avatarUrl: a.avatarUrl ?? null, avatarVersion: a.avatarAt ? new Date(a.avatarAt).getTime() : null, area: a.area?.trim() || null, operator: a.operator?.trim() || null,
       connected: a.connected === 1, canReceive: !settings.protectedAgents.includes(a.code.toLowerCase()), blocked: state.permissions.some((p) => p.from === a.code && p.to === null && p.blocked),
+      ...companiesOf(state.companies.filter((c) => c.agent === a.code)),
     }));
+    const shown = new Set(agents.map((a) => a.code));
     return {
       agents, bosses: state.bosses, version: state.version, history: await readHistory(request),
       lines: state.lines.map(({ from, to, allTopics, topics, maxPerDay, endsAt }) => ({ from, to: to as string, allTopics, topics, maxPerDay, endsAt })),
+      blocked: state.permissions.flatMap(({ from, to, blocked }) => (blocked && to !== null && shown.has(from) && shown.has(to) ? [{ from, to }] : [])),
       topics: TOPICS.map(({ id, label, byCompany, explicit }) => ({ id, label, byCompany, explicit })),
     };
   });
@@ -106,7 +118,7 @@ export async function saveOrg(body: Record<string, unknown>, settings: TalkSetti
 
     const state = await readState(request);
     if (body.version !== state.version) throw new TalkError('Otra persona cambió el organigrama. Recargue la página para ver los cambios.', 409);
-    const input = validateOrg(body, { agents: state.agents.map((a) => a.code), bosses: state.stored, permissions: state.permissions }, settings.protectedAgents, companies, state.now);
+    const input = validateOrg(body, { agents: state.agents.map((a) => a.code), hidden: state.names, bosses: state.stored, permissions: state.permissions }, settings.protectedAgents, companies, state.now);
     if ('error' in input) throw new TalkError(input.error, 400);
     const id = (code: string) => {
       const found = idOf(code);

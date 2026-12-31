@@ -1,10 +1,11 @@
-import { areKin, bossOf, lineKey, teamOf, type OrgAgent, type OrgDraft } from './org-view';
+import { bossOf, teamOf, type OrgAgent, type OrgDraft } from './org-view';
 
 /** Places every card of the chart and draws the lines through the free space between them. Pure numbers: no React and no page. */
 
 const CARD_WIDTH = 208;
-const CARD_HEIGHT = 80;
-const GAP = 48;
+const CARD_HEIGHT = 104;
+const GAP = 56;
+const ROW_GAP = 42;
 const INDENT = 56;
 const COLUMNS = 4;
 
@@ -18,18 +19,25 @@ export interface Placement {
   /** Where the button that hides a team goes. */
   folds: Array<{ code: string; x: number; y: number }>;
   links: Array<{ boss: string; agent: string; path: string }>;
-  dots: Array<{ boss: string; agent: string; x: number; y: number }>;
+  dots: Array<{ boss: string; agent: string; x: number; y: number; /** On a horizontal part, with the agent on the right. */ flat?: boolean }>;
   /** The box that stands for an agent: its own, or the closed team or area that holds it. */
   seat: (code: string) => string | null;
   width: number;
   height: number;
 }
-export interface RoutedLine { a: string; b: string; key: string; path: string; at: Point }
+export type Way = 'up' | 'down' | 'left' | 'right';
+export interface RoutedLine { a: string; b: string; key: string; path: string; points: Point[]; at: Point; /** Where `b` is from the button of the line. */ toward: Way }
 
 export const NO_AREA = 'Sin área registrada';
 export const teamKey = (code: string) => `team:${code}`;
 export const areaKey = (name: string) => `area:${name}`;
 const areaOf = (agent: OrgAgent | undefined) => agent?.area || NO_AREA;
+/** The area and the teams that hide an agent when they are closed. */
+export function holdersOf(agents: OrgAgent[], draft: OrgDraft, code: string): string[] {
+  const teams = new Set<string>();
+  for (let boss = bossOf(draft, code); boss && !teams.has(teamKey(boss)); boss = bossOf(draft, boss)) teams.add(teamKey(boss));
+  return [areaKey(areaOf(agents.find((a) => a.code === code))), ...teams];
+}
 
 export function place(agents: OrgAgent[], draft: OrgDraft, closed: ReadonlySet<string>): Placement {
   const codes = agents.map((a) => a.code);
@@ -56,7 +64,7 @@ export function place(agents: OrgAgent[], draft: OrgDraft, closed: ReadonlySet<s
     for (const member of members) {
       const top = end + 22;
       links.push({ boss: code, agent: member, path: `M${x + 14} ${y + CARD_HEIGHT}V${top + CARD_HEIGHT / 2}H${x + INDENT}` });
-      dots.push({ boss: code, agent: member, x: x + 35, y: top + CARD_HEIGHT / 2 });
+      dots.push({ boss: code, agent: member, x: x + 35, y: top + CARD_HEIGHT / 2, flat: true });
       end = stack(member, x + INDENT, top);
     }
     return end;
@@ -111,11 +119,11 @@ export function place(agents: OrgAgent[], draft: OrgDraft, closed: ReadonlySet<s
     headings.push({ text: area, count: members.length, x: left, y, area, closed: shut, w: span });
     if (shut) boxes[areaKey(area)] = { x: left, y: y + 44, w: CARD_WIDTH, h: CARD_HEIGHT, kind: 'pack', members };
     else members.forEach((c, i) => {
-      boxes[c] = { x: left + (i % COLUMNS) * (CARD_WIDTH + GAP), y: y + 44 + Math.floor(i / COLUMNS) * (CARD_HEIGHT + 36), w: CARD_WIDTH, h: CARD_HEIGHT, kind: 'card' };
+      boxes[c] = { x: left + (i % COLUMNS) * (CARD_WIDTH + GAP), y: y + 44 + Math.floor(i / COLUMNS) * (CARD_HEIGHT + ROW_GAP), w: CARD_WIDTH, h: CARD_HEIGHT, kind: 'card' };
     });
     width = Math.max(width, left + span);
     column += across;
-    tall = Math.max(tall, 48 + (shut ? 1 : Math.ceil(members.length / COLUMNS)) * (CARD_HEIGHT + 36));
+    tall = Math.max(tall, 48 + (shut ? 1 : Math.ceil(members.length / COLUMNS)) * (CARD_HEIGHT + ROW_GAP));
   }
 
   const seat = (code: string): string | null => {
@@ -129,18 +137,78 @@ export function place(agents: OrgAgent[], draft: OrgDraft, closed: ReadonlySet<s
     }
     return null;
   };
-  return { boxes, headings, folds, links, dots, seat, width, height: Math.max(loose.length ? y + tall - 36 : 0, bottom) };
+  return { boxes, headings, folds, links, dots, seat, width, height: Math.max(loose.length ? y + tall - ROW_GAP : 0, bottom) };
+}
+
+/** Only one agent and the ones it talks with, in groups with a title: for the lines that the chart cannot draw in a clear way. */
+export function placeAround(center: string, groups: Array<{ text: string; codes: string[] }>): Placement {
+  const boxes: Record<string, Box> = { [center]: { x: 0, y: 0, w: CARD_WIDTH, h: CARD_HEIGHT, kind: 'card' } };
+  const headings: Heading[] = [];
+  let y = CARD_HEIGHT + 28;
+  let across = 1;
+  for (const { text, codes } of groups) {
+    if (!codes.length) continue;
+    headings.push({ text, count: codes.length, x: 0, y, zone: true });
+    codes.forEach((c, i) => { boxes[c] = { x: (i % COLUMNS) * (CARD_WIDTH + 20), y: y + 32 + Math.floor(i / COLUMNS) * (CARD_HEIGHT + 16), w: CARD_WIDTH, h: CARD_HEIGHT, kind: 'card' }; });
+    y += 32 + Math.ceil(codes.length / COLUMNS) * (CARD_HEIGHT + 16) + 12;
+    across = Math.max(across, Math.min(COLUMNS, codes.length));
+  }
+  return { boxes, headings, folds: [], links: [], dots: [], seat: (code) => (boxes[code] ? code : null), width: Math.max(420, across * (CARD_WIDTH + 20) - 20), height: y - 28 };
+}
+
+/** The chart shows these agents together at a size that a person can read. */
+export function fitsTogether(placement: Placement, codes: Iterable<string>): boolean {
+  const seats = [...codes].flatMap((c) => { const seat = placement.seat(c); return seat ? [placement.boxes[seat]] : []; });
+  const span = (from: (b: Box) => number, to: (b: Box) => number) => Math.max(...seats.map(to)) - Math.min(...seats.map(from));
+  return !seats.length || (span((b) => b.x, (b) => b.x + b.w) <= 1240 && span((b) => b.y, (b) => b.y + b.h) <= 780);
 }
 
 // ── Lines without hierarchy ────────────────────────────────────────────────
 
-interface Port { x: number; y: number; nextX: number; nextY: number; horizontal: boolean }
-const sorted = (values: Iterable<number>) => [...new Set(values)].sort((a, b) => a - b);
+/** With more lines the drawing stops being readable, and the cards already say who asks whom. */
+const MAX_DRAWN = 4;
+/** Two lines closer than this look like one. */
+const APART = 12;
 
-export function route(placement: Placement, draft: OrgDraft, codes: string[]): RoutedLine[] {
+interface Port { x: number; y: number; nextX: number; nextY: number; horizontal: boolean }
+type Track = [Point, Point];
+const sorted = (values: Iterable<number>) => [...new Set(values)].sort((a, b) => a - b);
+const tracksOf = (points: Point[]) => points.slice(1).map((p, i): Track => [points[i], p]);
+function pointsOf(path: string): Point[] {
+  const points: Point[] = [];
+  for (const part of path.split(/(?=[MVH])/)) {
+    const [one, two] = part.slice(1).split(' ').map(Number);
+    const last = points[points.length - 1];
+    points.push(part[0] === 'M' ? [one, two] : part[0] === 'V' ? [last[0], one] : [one, last[1]]);
+  }
+  return points;
+}
+
+/** Draws these pairs, all of them or none: a drawing with a tangle, or with a line that is missing, says less than the cards. */
+export function route(placement: Placement, draft: OrgDraft, codes: string[], keys: string[]): RoutedLine[] {
+  if (!keys.length || keys.length > MAX_DRAWN) return [];
+  const rails = placement.links.flatMap((l) => tracksOf(pointsOf(l.path)));
+  // The first line takes the best way, so another order can give a clean drawing.
+  for (const order of ordersOf(keys)) {
+    const lines = draw(placement, draft, codes, order, rails);
+    if (lines.length === keys.length && isClean(lines.map((l) => l.points), rails)) return lines;
+  }
+  return [];
+}
+
+const ordersOf = (keys: string[]): string[][] => (keys.length < 2 ? [keys] : keys.flatMap((k, i) => ordersOf([...keys.slice(0, i), ...keys.slice(i + 1)]).map((rest) => [k, ...rest])));
+
+/** No two lines cross or run together, and no line runs over the hierarchy. */
+export function isClean(paths: Point[][], rails: Track[]): boolean {
+  return paths.every((path, i) => tracksOf(path).every(([p, q]) => {
+    const touches = (others: Track[], cross: boolean) => others.some(([r, t]) => meet(p[0], p[1], q[0], q[1], r, t) === 'same' || (cross && meet(p[0], p[1], q[0], q[1], r, t) === 'cross'));
+    return !touches(rails, false) && !paths.slice(i + 1).some((other) => touches(tracksOf(other), true));
+  }));
+}
+
+function draw(placement: Placement, draft: OrgDraft, codes: string[], keys: string[], rails: Track[]): RoutedLine[] {
   const { boxes, headings, dots, folds, width, height, seat } = placement;
   const all = Object.values(boxes);
-  const keys = [...new Set(draft.lines.filter((l) => !areKin(draft, l.from, l.to)).map((l) => lineKey(draft, l.from, l.to)))];
   const titles = headings.map((h) => ({ x: h.x, y: h.y, w: Math.min(h.w || 240, (h.text.length + 4) * 8.2), h: h.zone ? 28 : 38 }));
   const walls: Rect[] = [
     ...all.map((b): Rect => [b.x - 7, b.y - 7, b.x + b.w + 7, b.y + b.h + 7]),
@@ -148,24 +216,23 @@ export function route(placement: Placement, draft: OrgDraft, codes: string[]): R
     ...dots.map((o): Rect => [o.x - 18, o.y - 18, o.x + 18, o.y + 18]),
     ...folds.map((f): Rect => [f.x, f.y, f.x + 96, f.y + 44]),
   ];
-  const lanesX = [-22, -12, width + 12, width + 22, width + 32, ...all.flatMap((b) => [12, 24, 36].flatMap((o) => [b.x - o, b.x + b.w + o]))];
-  const lanesY = [-14, height + 14, height + 24, ...all.flatMap((b) => [b.y + b.h + 12, b.y + b.h + 22, b.y - 12])];
-  const used: Array<[Point, Point]> = [];
+  const lanesX = [-28, -14, width + 14, width + 28, width + 42, ...all.flatMap((b) => [14, 28, 42].flatMap((o) => [b.x - o, b.x + b.w + o]))];
+  const lanesY = [-14, height + 14, height + 28, ...all.flatMap((b) => [b.y + b.h + 14, b.y + b.h + 28, b.y - 14])];
+  const used = [...rails];
   const lines: RoutedLine[] = [];
   const taken: Record<string, number> = {};
 
   const portsOf = (code: string): Port[] => {
     const box = boxes[code];
     const turn = taken[code] ?? 0;
-    const shift = [0, -18, 18, -9, 9, -27, 27][turn % 7];
-    const middle = box.y + box.h / 2 + shift;
+    const middle = box.y + box.h / 2 + [0, -18, 18, -36][turn % MAX_DRAWN];
     const ports: Port[] = [
-      { x: box.x, y: middle, nextX: box.x - 12, nextY: middle, horizontal: true },
-      { x: box.x + box.w, y: middle, nextX: box.x + box.w + 12, nextY: middle, horizontal: true },
+      { x: box.x, y: middle, nextX: box.x - 14, nextY: middle, horizontal: true },
+      { x: box.x + box.w, y: middle, nextX: box.x + box.w + 14, nextY: middle, horizontal: true },
     ];
     if (!box.deep && !teamOf(draft, codes, code).length && !bossOf(draft, code)) {
-      const center = box.x + box.w / 2 + [0, -30, 30, -60, 60][turn % 5];
-      ports.push({ x: center, y: box.y + box.h, nextX: center, nextY: box.y + box.h + 12, horizontal: false });
+      const center = box.x + box.w / 2 + [0, -30, 30, -60][turn % MAX_DRAWN];
+      ports.push({ x: center, y: box.y + box.h, nextX: center, nextY: box.y + box.h + 14, horizontal: false });
     }
     return ports;
   };
@@ -176,20 +243,21 @@ export function route(placement: Placement, draft: OrgDraft, codes: string[]): R
     if (!seatA || !seatB || seatA === seatB) continue;
     const [from, to] = [portsOf(seatA), portsOf(seatB)];
     const ends = [...from, ...to];
-    const path = search(sorted([...lanesX, ...ends.map((p) => p.nextX)]), sorted([...lanesY, ...ends.map((p) => p.nextY)]), from, to, walls, used);
-    if (!path) continue;
-    for (let i = 1; i < path.length; i++) used.push([path[i - 1], path[i]]);
+    const points = search(sorted([...lanesX, ...ends.map((p) => p.nextX)]), sorted([...lanesY, ...ends.map((p) => p.nextY)]), from, to, walls, used);
+    if (!points) continue;
+    used.push(...tracksOf(points));
     taken[seatA] = (taken[seatA] ?? 0) + 1;
     taken[seatB] = (taken[seatB] ?? 0) + 1;
-    lines.push({ a, b, key, path: rounded(path), at: chipSpot(path, [...all, ...titles], [...dots.map((o): Point => [o.x, o.y]), ...lines.map((l) => l.at)]) });
+    lines.push({ a, b, key, path: rounded(points), points, ...chipSpot(points, [...all, ...titles], [...dots.map((o): Point => [o.x, o.y]), ...lines.map((l) => l.at)]) });
   }
   return lines;
 }
 
 /** The button of a line goes near the middle of a long part, away from the cards, the headings and the other buttons. */
-function chipSpot(path: Point[], boxes: Array<Pick<Box, 'x' | 'y' | 'w' | 'h'>>, others: Point[]): Point {
+function chipSpot(path: Point[], boxes: Array<Pick<Box, 'x' | 'y' | 'w' | 'h'>>, others: Point[]): Pick<RoutedLine, 'at' | 'toward'> {
   let best = -Infinity;
   let at: Point = path[0];
+  let toward: Way = 'right';
   for (let i = 1; i < path.length; i++) {
     const [p, q] = [path[i - 1], path[i]];
     const length = Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]);
@@ -198,34 +266,35 @@ function chipSpot(path: Point[], boxes: Array<Pick<Box, 'x' | 'y' | 'w' | 'h'>>,
       const near = others.filter((o) => Math.hypot(o[0] - spot[0], o[1] - spot[1]) < 46).length;
       const over = boxes.filter((b) => spot[0] > b.x - 18 && spot[0] < b.x + b.w + 18 && spot[1] > b.y - 18 && spot[1] < b.y + b.h + 18).length;
       const value = Math.min(length, 160) - Math.abs(part - 0.5) * 20 - near * 400 - over * 90;
-      if (value > best) { best = value; at = spot; }
+      if (value > best) { best = value; at = spot; toward = p[0] === q[0] ? (q[1] > p[1] ? 'down' : 'up') : q[0] > p[0] ? 'right' : 'left'; }
     }
   }
-  return at;
+  return { at, toward };
 }
 
 const overlap = (a1: number, a2: number, b1: number, b2: number) => Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2));
 
-/** Two lines on the same track cost a lot. A crossing costs a little. */
-function costOf(x1: number, y1: number, x2: number, y2: number, used: Array<[Point, Point]>): number {
+/** How a part of a line meets a used track. */
+function meet(x1: number, y1: number, x2: number, y2: number, p: Point, q: Point): 'same' | 'cross' | null {
   const vertical = x1 === x2;
-  let cost = 0;
-  for (const [p, q] of used) {
-    const usedVertical = p[0] === q[0];
-    if (usedVertical === vertical) {
-      const distance = vertical ? Math.abs(p[0] - x1) : Math.abs(p[1] - y1);
-      if (distance < 8 && (vertical ? overlap(p[1], q[1], y1, y2) : overlap(p[0], q[0], x1, x2)) > 1) cost += 600;
-    } else {
-      const [h1, h2, hy] = vertical ? [p[0], q[0], p[1]] : [x1, x2, y1];
-      const [vx, v1, v2] = vertical ? [x1, y1, y2] : [p[0], p[1], q[1]];
-      if (vx > Math.min(h1, h2) && vx <= Math.max(h1, h2) && hy > Math.min(v1, v2) && hy <= Math.max(v1, v2)) cost += 40;
-    }
+  if ((p[0] === q[0]) === vertical) {
+    const distance = vertical ? Math.abs(p[0] - x1) : Math.abs(p[1] - y1);
+    return distance < APART && (vertical ? overlap(p[1], q[1], y1, y2) : overlap(p[0], q[0], x1, x2)) > 1 ? 'same' : null;
   }
+  const [h1, h2, hy] = vertical ? [p[0], q[0], p[1]] : [x1, x2, y1];
+  const [vx, v1, v2] = vertical ? [x1, y1, y2] : [p[0], p[1], q[1]];
+  return vx >= Math.min(h1, h2) && vx <= Math.max(h1, h2) && hy >= Math.min(v1, v2) && hy <= Math.max(v1, v2) ? 'cross' : null;
+}
+
+/** Two lines on the same track cost a lot. A crossing costs less, but more than a detour. */
+function costOf(x1: number, y1: number, x2: number, y2: number, used: Track[]): number {
+  let cost = 0;
+  for (const [p, q] of used) cost += { same: 2000, cross: 400, none: 0 }[meet(x1, y1, x2, y2, p, q) ?? 'none'];
   return cost;
 }
 
 /** The cheapest path (Dijkstra) over the lanes. Each place has two states, horizontal or vertical, because a turn also has a cost. */
-function search(xs: number[], ys: number[], from: Port[], to: Port[], walls: Rect[], used: Array<[Point, Point]>): Point[] | null {
+function search(xs: number[], ys: number[], from: Port[], to: Port[], walls: Rect[], used: Track[]): Point[] | null {
   const hits = (x1: number, y1: number, x2: number, y2: number) => {
     const [left, right, top, bottom] = [Math.min(x1, x2), Math.max(x1, x2), Math.min(y1, y2), Math.max(y1, y2)];
     return walls.some((w) => right > w[0] && left < w[2] && bottom > w[1] && top < w[3]);

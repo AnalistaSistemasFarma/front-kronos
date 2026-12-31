@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { NO_AREA, areaKey } from '../../../lib/agent-talks/org-layout';
-import { areKin, bossOf, directionOf, directionWords, lineKey, lineOf, linesOf, ruleWords, teamOf, type OrgAgent } from '../../../lib/agent-talks/org-view';
-import { Chip, lonely, operatorWords } from './OrgCanvas';
+import { areKin, bossOf, companyWords, directionWords, lineKey, lineOf, liveDirection, ruleWords, talkWords, teamOf, type OrgAgent } from '../../../lib/agent-talks/org-view';
+import { Badge, Chip, operatorWords, placeWords } from './OrgCanvas';
 import type { OrgScreen } from './OrgPanels';
-import { Face } from './parts';
 import css from './orgChart.module.css';
 
 /** One or two agents: their cards at full size, with the line between them. */
@@ -18,10 +17,10 @@ export function OrgDuo({ screen }: { screen: OrgScreen }) {
     const agent = screen.agentOf(code);
     return (
       <UnstyledButton className={css.big} aria-current={picked({ kind: 'agent', code }) || undefined} onClick={() => choose({ kind: 'agent', code })} data-testid={`org-card-${code}`}>
-        <Face agent={agent} code={code} name={agent.name} size={60} />
+        <Badge agent={agent} size={60} />
         <span className={css.words}>
           <span className={css.name}>{agent.name}</span>
-          <span className={css.sub}>{agent.area ?? NO_AREA}</span>
+          <span className={css.sub}>{placeWords(agent)}</span>
           <span className={css.sub}>{operatorWords(agent.operator)}</span>
         </span>
       </UnstyledButton>
@@ -32,12 +31,13 @@ export function OrgDuo({ screen }: { screen: OrgScreen }) {
     const [a, b] = pair;
     const line = lineOf(draft, a, b) ?? lineOf(draft, b, a);
     const kin = areKin(draft, a, b);
+    const direction = liveDirection(data.agents, draft, a, b);
     link = (
       <UnstyledButton className={css.link} data-loose={!kin || undefined} aria-current={picked({ kind: 'line', a, b }) || undefined} onClick={() => choose({ kind: 'line', a, b })} data-testid='org-duo-line'>
         <span className={css.track}><Chip screen={screen} a={a} b={b} /></span>
         <span className={css.words}>
-          <span className={css.name}>{directionWords(nameOf(a), nameOf(b), directionOf(draft, a, b))}</span>
-          <span className={css.sub}>{line ? ruleWords(line, data.topics) : kin ? 'La línea gris solo muestra el jefe' : data.canEdit && 'Elija aquí para abrir una línea'}</span>
+          <span className={css.name}>{directionWords(nameOf(a), nameOf(b), direction)}</span>
+          <span className={css.sub}>{line ? (direction === 'none' ? 'Un bloqueo general detiene esta línea' : ruleWords(line, data.topics)) : kin ? 'La línea gris solo muestra el jefe' : data.canEdit && 'Elija aquí para abrir una línea'}</span>
         </span>
       </UnstyledButton>
     );
@@ -58,37 +58,38 @@ export function OrgDuo({ screen }: { screen: OrgScreen }) {
 export default function OrgList({ screen, closed, onFold, found }: { screen: OrgScreen; closed: ReadonlySet<string>; onFold: (key: string) => void; found: OrgAgent[] | null }) {
   const { data, draft, nameOf } = screen;
   const codes = data.agents.map((a) => a.code);
-  const row = (code: string, sub: string) => (
-    <UnstyledButton className={css.row} onClick={() => screen.choose({ kind: 'agent', code })} data-testid={`org-row-${code}`}>
-      <Face agent={screen.agentOf(code)} code={code} name={nameOf(code)} />
-      <span className={css.words}>
-        <span className={css.name}>{nameOf(code)}</span>
-        <span className={css.sub}>{sub}</span>
-      </span>
-      <IconChevronRight size={20} aria-hidden />
-    </UnstyledButton>
+  /** `boss`: this row also has the button of the line with its boss. */
+  const row = (code: string, place: string, boss?: string | null) => (
+    <div className={css.pairRow}>
+      <UnstyledButton className={css.row} onClick={() => screen.choose({ kind: 'agent', code })} data-testid={`org-row-${code}`}>
+        <Badge agent={screen.agentOf(code)} size={44} />
+        <span className={css.words}>
+          <span className={css.name}>{nameOf(code)}</span>
+          <span className={css.sub}>{place}</span>
+          <span className={`${css.sub} ${css.talks}`} data-testid={`org-talks-${code}`}>{talkWords(data.agents, draft, code)}</span>
+        </span>
+        {!boss && <IconChevronRight size={20} aria-hidden />}
+      </UnstyledButton>
+      {boss && (
+        <UnstyledButton className={css.rowLine} aria-label={`Línea: ${directionWords(nameOf(boss), nameOf(code), liveDirection(data.agents, draft, boss, code))}`} onClick={() => screen.choose({ kind: 'line', a: boss, b: code })} data-testid={`org-row-line-${boss}-${code}`}>
+          <Chip screen={screen} a={boss} b={code} />
+        </UnstyledButton>
+      )}
+    </div>
   );
-  const subOf = (code: string) => {
-    if (lonely(screen, code)) return 'Sin líneas todavía';
-    const boss = bossOf(draft, code);
-    const direction = boss ? directionOf(draft, boss, code) : 'none';
-    if (boss) return direction === 'none' ? `Sin línea con ${nameOf(boss)}` : directionWords(nameOf(boss), nameOf(code), direction);
-    const count = linesOf(draft, code).length;
-    return count === 1 ? '1 línea' : `${count} líneas`;
-  };
   const branch = (code: string): ReactNode => {
     const team = teamOf(draft, codes, code);
     return (
       <li key={code}>
-        {row(code, subOf(code))}
+        {row(code, companyWords(screen.agentOf(code)), bossOf(draft, code))}
         {team.length > 0 && <ul className={css.kids}>{team.map(branch)}</ul>}
       </li>
     );
   };
 
   if (found) {
-    if (!found.length) return <div className={css.box}><h2>{'Ningún agente coincide'}</h2><p>Revise el nombre o el área.</p></div>;
-    return <ul className={css.list}>{found.map((a) => <li key={a.code}>{row(a.code, a.area ?? NO_AREA)}</li>)}</ul>;
+    if (!found.length) return <div className={css.box}><h2>{'Ningún agente coincide'}</h2><p>Revise el nombre, el área o la empresa.</p></div>;
+    return <ul className={css.list}>{found.map((a) => <li key={a.code}>{row(a.code, placeWords(a))}</li>)}</ul>;
   }
   const alone = codes.filter((c) => !bossOf(draft, c));
   const tops = alone.filter((c) => teamOf(draft, codes, c).length > 0);

@@ -61,12 +61,13 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   useEffect(() => void load(), [load, changed]);
   useEffect(() => setSearch(''), [tab]);
 
-  const save = async (change: PermissionChange, done: string, undo?: PermissionChange) => {
+  /** `before`: what the person saw. The server refuses the change when another person changed it since then. */
+  const save = async (change: PermissionChange, done: string, before: PermissionChange | null, undo = false) => {
     if (busy.current) return false;
     busy.current = true;
     setSaving(true);
-    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'permission', ...change, confirmed: true }) }).catch(() => null);
-    const body = (await res?.json().catch(() => null)) as { error?: string } | null;
+    const res = await fetch('/api/chat/talks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'permission', ...change, before, confirmed: true }) }).catch(() => null);
+    const body = (await res?.json().catch(() => null)) as { error?: string; saved?: PermissionChange } | null;
     if (res?.ok) {
       // The record of questions keeps its loaded pages.
       const fresh = await read();
@@ -77,10 +78,14 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
       toast.success((t) => (
         <span className={css.toast}>
           {done}
-          {undo && <button type='button' onClick={() => { toast.dismiss(t.id); void save(undo, 'Cambio deshecho'); }}>Deshacer</button>}
+          {undo && before && <button type='button' onClick={() => { toast.dismiss(t.id); void save(before, 'Cambio deshecho', body?.saved ?? change); }}>Deshacer</button>}
         </span>
       ), { duration: undo ? 6000 : 3000 });
-    } else toast.error(body?.error || 'No se guardó el cambio. Intente de nuevo.');
+    } else {
+      toast.error(body?.error || 'No se guardó el cambio. Intente de nuevo.');
+      // The page had old data: it shows what the other person left, and the form with the old values goes away.
+      if (res?.status === 409) { setEditing(null); void load(); }
+    }
     busy.current = false;
     setSaving(false);
     return Boolean(res?.ok);
@@ -90,14 +95,14 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
   const flip = (p: TalkPermission) => {
     const next = flipped(p, now, data?.topics);
     if (!next) return setEditing({ edited: p });
-    void save(next, `${p.fromName} ${next.blocked ? 'ya no puede' : 'ya puede'} preguntar a ${target(p)}`, changeOf(p));
+    void save(next, `${p.fromName} ${next.blocked ? 'ya no puede' : 'ya puede'} preguntar a ${target(p)}`, changeOf(p), true);
   };
   const flipTopic = (p: TalkPermission, topic: TalkTopic) => {
     const topics = toggleTopic(p.topics, topic, data?.topics ?? []);
     if (!topics) return setEditing({ edited: p, start: { topics: [...p.topics.map((g) => g.topic), topic.id], company: '' } });
     // A permission that ended needs a new date first, and an explicit topic never goes without one.
     if (!active(p, now) || (topic.explicit && p.endsAt === null)) return setEditing({ edited: p, start: { topics: topics.map((g) => g.topic) } });
-    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : 'apagado'}`, changeOf(p));
+    void save({ ...changeOf(p), topics }, `${topic.label}: ${topics.length > p.topics.length ? 'permitido' : 'apagado'}`, changeOf(p), true);
   };
 
   const groups = useMemo(() => (data ? permissionGroups(data, by, search, now) : []), [data, by, search, now]);
@@ -306,7 +311,7 @@ export default function TalkRecords({ tab, tabs, onTab, changed }: { tab: Record
             data={data} edited={editing.edited} start={editing.start} busy={saving} onCancel={() => setEditing(null)}
             onSave={async (change) => {
               const names = [byCode.get(change.from)?.name ?? '', byCode.get(change.to ?? '')?.name ?? ''];
-              if (await save(change, editing.edited ? 'Límites guardados' : `${names[0]} ya puede preguntar a ${names[1]}`)) {
+              if (await save(change, editing.edited ? 'Límites guardados' : `${names[0]} ya puede preguntar a ${names[1]}`, editing.edited && changeOf(editing.edited))) {
                 setEditing(null);
                 if (wide) setChosen((c) => ({ ...c, permissions: keyOf(change) }));
               }

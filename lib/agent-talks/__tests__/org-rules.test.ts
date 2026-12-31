@@ -34,7 +34,16 @@ describe('validateOrg', () => {
   });
   it('a new line gets the usual limit, and a line that comes back keeps the limit that it had', () => {
     expect(check({ lines: [line('a', 'b')] })).toMatchObject({ value: { lines: [{ next: { maxPerDay: 20, blocked: false } }] } });
-    expect(check({ lines: [line('boss', 'a')] }, { permissions: [pair('boss', 'a', { blocked: true })] })).toMatchObject({ value: { lines: [{ next: { maxPerDay: 50, blocked: false } }] } });
+    expect(check({ lines: [line('boss', 'a', { unblock: true })] }, { permissions: [pair('boss', 'a', { blocked: true })] })).toMatchObject({ value: { lines: [{ next: { maxPerDay: 50, blocked: false } }] } });
+  });
+  it('opens a blocked line only with its own confirmation', () => {
+    const blocked = { permissions: [pair('boss', 'a', { blocked: true })] };
+    for (const more of [{}, { unblock: 'yes' }]) expect(check({ lines: [line('boss', 'a', more)] }, blocked)).toEqual({ error: 'Esta línea está bloqueada. Confirme que quiere quitar el bloqueo.' });
+  });
+  it('names the agent that the chart does not show when it closes the circle', () => {
+    const hidden = { bosses: { off: 'a', b: 'off' }, hidden: { off: 'Old Agent' } };
+    expect(check({ bosses: [{ agent: 'a', boss: 'b' }] }, hidden)).toEqual({ error: expect.stringContaining('Old Agent, que no se ve en el organigrama') });
+    expect(check({ bosses: [{ agent: 'boss', boss: 'b' }] })).toEqual({ error: 'Un agente no puede quedar a cargo de alguien de su propio equipo.' });
   });
   it('opens only the direction of the request', () => {
     expect(check({ lines: [line('a', 'b')] })).toMatchObject({ value: { lines: [{ from: 'a', to: 'b' }] } });

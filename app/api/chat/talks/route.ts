@@ -76,8 +76,9 @@ export async function POST(request: Request) {
     const input = validatePermission(body, agents.map((a) => a.code), who.settings.protectedAgents, instanceCompanies(), new Date());
     if ('error' in input) return badRequest(input.error);
     if (body.confirmed !== true) return jsonNoStore({ error: 'Confirme el cambio del permiso.', needsConfirmation: true }, { status: 409 });
-    await savePermission(input.value, who.user.email);
-    return jsonNoStore({ ok: true });
+    await savePermission(input.value, body.before, who.user.email);
+    // The page needs the stored form to undo this change, and only this one.
+    return jsonNoStore({ ok: true, saved: input.value });
   } catch (error) {
     return talkFailure(error);
   }
