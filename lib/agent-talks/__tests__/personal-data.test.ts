@@ -95,6 +95,7 @@ describe('hasPersonalData: what belongs to a named person', () => {
     '| Responsable | Unidades |\n|---|---|\n| Luis Gómez | 12.000 |',
     'Líder de seguridad del paciente: Luis Gómez',
     'Informe de Luis Gómez (20261230)',
+    'Nota crédito de Luis Gómez 71345678',
   ])('leaves business tables, safety roles and compact dates open: %j', (text) => {
     expect(hasPersonalData(text)).toBe(false);
   });

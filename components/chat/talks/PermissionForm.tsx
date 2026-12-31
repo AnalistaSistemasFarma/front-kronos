@@ -84,7 +84,7 @@ export default function PermissionForm({ data, edited, start, busy, onCancel, on
             </li>
           ))}
         </ul>
-        {data.openByDefault && form.allTopics && !form.until && <p className={css.explain}>Sin una fecha de vencimiento, incluye también los temas que necesitan permiso propio.</p>}
+        {data.openByDefault && form.allTopics && !form.until && form.topics.length === 0 && <p className={css.explain}>Sin una fecha de vencimiento, incluye también los temas que necesitan permiso propio.</p>}
         {errors.topics && <p className={css.error}>{errors.topics}</p>}
       </fieldset>
       {needsCompany && (

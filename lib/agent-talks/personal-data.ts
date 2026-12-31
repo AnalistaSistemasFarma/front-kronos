@@ -299,7 +299,7 @@ const COMPACT_DATE = /^20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])$/;
 /** A number just after a person. */
 const LOOSE_NUMBER = every(String.raw`([ ,(:\-–|]{1,4})(?:identificad[oa] con (?:el )?(?:numero |no\.? )?)?(\d{1,3}(?:[.,']\d{3}){2,3}|\d{7,10})(?![\d%]| ?(?:%|pesos|cop\b|unidades))`);
 /** The number is of the document that comes just before the person: "factura de Luis Gomez 71345678". */
-const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|solicitud|remision|entrega|cotizacion|oferta|ticket|caso|radicado|guia|contrato)(?: de (?:compra|venta|entrega|servicio))?(?: (?:del|de|al|a|para|cliente|proveedor)){0,3} $`);
+const DOCUMENT_OF = pattern(String.raw`\b(?:orden(?:es)?|oc|op|pedido|factura|nota (?:credito|debito)|solicitud|remision|entrega|cotizacion|oferta|ticket|caso|radicado|guia|contrato)(?: de (?:compra|venta|entrega|servicio))?(?: (?:del|de|al|a|para|cliente|proveedor)){0,3} $`);
 
 const AMOUNT_CELL = pattern(String.raw`^(?:\$|cop)? ?(?:\d{1,3}(?:[.,']\d{3})+(?:[.,]\d{1,2})?|\d{6,9})(?: cop)?$`, 'i');
 const PATIENT_COLUMN = pattern('\\bpacientes?\\b', 'i');
@@ -309,7 +309,7 @@ const BUSINESS_COLUMN = pattern(
   'i',
 );
 /** The number of the row is the number of a document. */
-const DOCUMENT_COLUMN = pattern('^(?:n(?:[uú]mero|ro|o)?[.°º]? (?:de )?)?(?:la )?(?:orden|oc|op|pedido|factura|solicitud|caso|ticket|remisi[oó]n|entrega|cotizaci[oó]n|oferta|radicado|gu[ií]a)\\b', 'i');
+const DOCUMENT_COLUMN = pattern('^(?:n(?:[uú]mero|ro|o)?[.°º]? (?:de )?)?(?:la )?(?:orden|oc|op|pedido|factura|nota cr[eé]dito|solicitud|caso|ticket|remisi[oó]n|entrega|cotizaci[oó]n|oferta|radicado|gu[ií]a)\\b', 'i');
 const NUMBER_COLUMN = /^(?:n[uú]mero|n(?:ro|o)?[.°º]?|id|doc(?:umento)?|c\.? ?c\.?|)$/i;
 const NUMBER_CELL = /^\d{7,10}$/;
 const ROW_NUMBER = /^\d{1,3}$/;
