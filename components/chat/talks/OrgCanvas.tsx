@@ -329,16 +329,16 @@ export default function OrgCanvas({ screen, closed, selected, onClear, onFold, o
         </div>
       </div>
       <div className={css.legend}>
-        {placement.links.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h34' className={css.rail} /></svg>Jefe y equipo</span>}
-        {lines.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><DirectLine points={[[0, 6], [34, 6]]} atEnd /></svg>Línea directa, sin jerarquía</span>}
-        {(marks.has('ab') || marks.has('ba')) && <span><Arrow direction='ab' toward='right' />La flecha señala a quien responde</span>}
-        {marks.has('both') && <span><Arrow direction='both' toward='right' />Se preguntan</span>}
-        {marks.has('none') && <span><Arrow direction='none' />No se comunican</span>}
         <div className={css.zoom}>
           <UnstyledButton aria-label='Alejar' onClick={() => zoom(1 / 1.2)}><IconMinus size={20} aria-hidden /></UnstyledButton>
           <UnstyledButton aria-label='Acercar' onClick={() => zoom(1.2)}><IconPlus size={20} aria-hidden /></UnstyledButton>
           <UnstyledButton onClick={fit}>Ajustar</UnstyledButton>
         </div>
+        {placement.links.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><path d='M0 6h34' className={css.rail} /></svg>Jefe y equipo</span>}
+        {lines.length > 0 && <span><svg viewBox='0 0 34 12' aria-hidden><DirectLine points={[[0, 6], [34, 6]]} atEnd /></svg>Línea directa, sin jerarquía</span>}
+        {(marks.has('ab') || marks.has('ba')) && <span><Arrow direction='ab' toward='right' />La flecha señala a quien responde</span>}
+        {marks.has('both') && <span><Arrow direction='both' toward='right' />Se preguntan</span>}
+        {marks.has('none') && <span><Arrow direction='none' />No se comunican</span>}
       </div>
     </div>
   );

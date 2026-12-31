@@ -68,8 +68,9 @@
 .card[data-near] { box-shadow: inset 0 0 0 1.5px var(--phone-accent); }
 .talks { margin-top: 2px; font-size: 0.8125rem; font-weight: 600; line-height: 1.3; }
 .card[data-fresh] .talks, .row .talks { color: var(--talk-muted); font-weight: 400; }
-.role { display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 3px; color: var(--phone-accent); font-size: 0.8125rem; font-weight: 700; line-height: 1.3; }
-.role > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role { display: flex; align-items: flex-start; gap: 5px; min-width: 0; margin-top: 3px; color: var(--phone-accent); font-size: 0.8125rem; font-weight: 700; line-height: 1.3; }
+.role > span:last-child { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.card:has(.role) .sub { -webkit-line-clamp: 1; }
 .role .chip, .legend .chip { flex: none; width: 18px; height: 18px; }
 .role .chip svg, .legend .chip svg { width: 12px; height: 12px; stroke-width: 2.6; }
 .card[data-drop] { outline: 3px solid var(--phone-accent); }
@@ -91,7 +92,8 @@
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; margin-top: 10px; color: var(--talk-muted); font-size: 0.875rem; }
 .legend > span { display: flex; align-items: center; gap: 8px; }
 .legend > span > svg { flex: none; width: 34px; height: 12px; }
-.zoom { display: flex; margin-left: auto; border-radius: 12px; background: var(--talk-surface); color: var(--talk-text); }
+/* First in the row, so the save bar at the bottom right never covers it. */
+.zoom { display: flex; border-radius: 12px; background: var(--talk-surface); color: var(--talk-text); }
 .zoom button { display: grid; place-items: center; min-width: 44px; height: 44px; padding: 0 12px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; }
 
 /* More agents on a phone. */
