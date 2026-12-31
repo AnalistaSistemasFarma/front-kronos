@@ -91,7 +91,7 @@ export default function PermissionDetail({ permission: p, topics, now, count, un
     <>
       {!active(p, now) && expired(p, now) && <p className={css.reason}>Este permiso venció. {p.toName} no responde hasta que usted elija otra fecha.</p>}
       <h3 className={css.heading}>Temas que {p.toName} responde</h3>
-      {active(p, now) && <p className={css.explain}>Un tema apagado pide autorización al responsable.{explicit.map((t) => ` ${t.label}: apagado, no se responde.`)}</p>}
+      {active(p, now) && <p className={css.explain}>Una pregunta sobre un tema apagado se rechaza.</p>}
       {switches(topics)}
       <Facts rows={[companies !== null && ['Empresa', companies], ['Preguntas hoy', today], ['Vence', until], ['Último cambio', changed]]} />
       <div className={css.foot}>
