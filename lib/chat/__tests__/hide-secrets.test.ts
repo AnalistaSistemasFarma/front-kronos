@@ -22,6 +22,15 @@ describe('hideSecrets', () => {
     ['La clave del artículo es Bodega#99', 'La clave del artículo es [dato reservado]'],
     ['La clave del formato es Azul2026!', 'La clave del formato es [dato reservado]'],
     ['La clave del documento y la contraseña del portal es Farma2026', 'La clave del documento y la contraseña del portal es [dato reservado]'],
+    ['El pin de la caja es 4829-13', 'El pin de la caja es [dato reservado]'],
+    ['El pin del documento es 4829-13', 'El pin del documento es [dato reservado]'],
+    ['La contraseña del documento es Farma2026', 'La contraseña del documento es [dato reservado]'],
+    ['La clave del wifi es 123.456 y el usuario es bodega', 'La clave del wifi es [dato reservado] y el usuario es bodega'],
+    ['Listo. Clave del portal es Azul2026', 'Listo. Clave del portal es [dato reservado]'],
+    ['Datos:\n- clave del portal es Azul2026', 'Datos:\n- clave del portal es [dato reservado]'],
+    ['Datos:\n1. clave del portal es Azul2026', 'Datos:\n1. clave del portal es [dato reservado]'],
+    ['usuario y clave del portal: ana Azul2026, clave del wifi es Azul2027', 'usuario y clave del portal: ana Azul2026, clave del wifi es [dato reservado]'],
+    ...['la', 'su', 'mi', 'tu', 'una', 'esta', 'nueva', 'las', 'sus', 'nuevas', 'usuario y', 'usuario o', 'acceso:'].map((before) => [`Use ${before} clave del portal es Azul2026`, `Use ${before} clave del portal es [dato reservado]`]),
     ['API_KEY=abcdef', 'API_KEY=[dato reservado]'],
   ])('hides the value: %s', (text, expected) => {
     expect(hideSecrets(text)).toBe(expected);
@@ -37,6 +46,19 @@ describe('hideSecrets', () => {
     expect(hideSecrets(text)).toBe(text);
   });
   it.each([
+    'El indicador clave de ventas es 12.500 unidades',
+    'La meta clave del trimestre es $1.500.000',
+    'La persona clave del proyecto es ana.perez@gss.co',
+    'La palabra-clave de la campaña es Azul2026',
+    'La clave del negocio es $1.500.000.',
+    'La clave del trimestre es COP1.500.000',
+    'La clave del trimestre es COP 1.500.000',
+    'La clave del trimestre es 12.500 unidades',
+    'La clave del trimestre es 1.250.000,50 pesos',
+  ])('keeps business data: %s', (text) => {
+    expect(hideSecrets(text)).toBe(text);
+  });
+  it.each([
     'La clave del documento es FR-123',
     'La clave del instructivo es GC-PR-004.',
     'La clave del manual vigente: SOP-QA-12, versión 2',
@@ -47,7 +69,7 @@ describe('hideSecrets', () => {
   ])('keeps the code of a document or an item: %s', (text) => {
     expect(hideSecrets(text)).toBe(text);
   });
-  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa ', 'clave a es A1-', 'clave del documento '])('reads a long text of "%s" in linear time', (piece) => {
+  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa ', 'clave a es A1-', 'clave del documento ', 'la clave ', '- ', ' ', '\t', 'la ', 'la clave de a es $1.'])('reads a long text of "%s" in linear time', (piece) => {
     const text = piece.repeat(Math.ceil(200_000 / piece.length));
     const start = performance.now();
     hideSecrets(text);
