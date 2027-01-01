@@ -51,7 +51,7 @@ function project(canEdit: boolean) {
     capabilities: { write: canEdit, contribute: canEdit, removeAny: canEdit, edit: canEdit, manageAgents: canEdit, manageMembers: canEdit, archive: canEdit, leave: !canEdit },
     createdAt: AT,
     updatedAt: AT,
-    agents: [{ ...AGENT, disponible: true, puedoEscribir: true, canMention: true, motivo: null }],
+    agents: [{ ...AGENT, disponible: true, puedoEscribir: true, canMention: true, motivo: null }], // english-check-ignore: fields of the project API
     members: [{ id: USUARIO.id, name: USUARIO.name, email: USUARIO.email, avatarUrl: null, role: canEdit ? 'owner' : 'viewer' }],
     files: [],
     conversations: [],
