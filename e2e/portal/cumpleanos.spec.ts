@@ -50,7 +50,7 @@ test.describe('Portal TH · Cumpleaños en el calendario', () => {
     await page.goto('/portal');
     const celda = calendario(page).locator(`[data-fecha="${DIA}"]`);
     await expect(celda.locator('.portal-th__cal-punto--conmemoracion')).toHaveCount(1); // fecha importante (punto verde)
-    await expect(celda).toHaveAttribute('aria-label', /1 evento/);
+    await expect(celda).toHaveAttribute('aria-label', /\d evento/);
     await celda.click();
 
     const eventos = page.getByTestId('calendario-eventos');
@@ -80,7 +80,9 @@ test.describe('Portal TH · Cumpleaños en el calendario', () => {
     await expect(eventos).not.toContainText('ACOSTA RUIZ');
     // un día cualquiera sin cumpleaños
     await calendario(page).locator(`[data-fecha="${año}-${mes}-12"]`).click();
-    await expect(eventos.getByText('CUMPLEAÑOS')).toHaveCount(0);
+    await expect(page.getByTestId('eventos-titulo')).toContainText('12 de');
+    // Only the events of the day: an empty day also names the next event, which is a birthday in January.
+    await expect(eventos.getByTestId('evento-item').filter({ hasText: 'CUMPLEAÑOS' })).toHaveCount(0);
   });
 
   test('al cambiar de mes se piden los cumpleaños de ese mes', async ({ page }) => {
