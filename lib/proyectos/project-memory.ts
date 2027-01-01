@@ -103,15 +103,18 @@ async function insert(request: Run, project: number, m: MemoryInput, source: { c
   return id;
 }
 
-/** Nothing changed: the item is not active any more, so the history must not say that it changed. */
-const mustChange = (r: { rowsAffected: number[] }) => {
-  if (!r.rowsAffected.some((n) => n > 0)) throw gone();
+/**
+ * Nothing changed: the item is not active any more, so the history must not say that it changed. The statements return the changed rows
+ * (OUTPUT) because `rowsAffected` comes empty when a previous query left SET NOCOUNT ON in the connection.
+ */
+const mustChange = (r: { recordset?: unknown[] }) => {
+  if (!r.recordset?.length) throw gone();
 };
 
 async function setStatus(request: Run, project: number, id: number, status: MemoryStatus, replacedBy: number | null, who: string): Promise<void> {
   mustChange(await request().input('project', sql.Int, project).input('id', sql.Int, id).input('status', sql.VarChar(12), status).input('by', sql.Int, replacedBy).input('who', sql.NVarChar(320), who)
     .input('now', sql.DateTime2(3), new Date())
-    .query(`UPDATE dbo.chat_project_memory SET status = @status, replaced_by = @by, updated_by = @who, updated_at = @now WHERE id_memory = @id AND id_project = @project AND status = 'active';`));
+    .query(`UPDATE dbo.chat_project_memory SET status = @status, replaced_by = @by, updated_by = @who, updated_at = @now OUTPUT INSERTED.id_memory WHERE id_memory = @id AND id_project = @project AND status = 'active';`));
 }
 
 const check = (m: MemoryInput) => {
@@ -141,7 +144,7 @@ export async function correctMemory(project: number, id: number, to: MemoryInput
     }
     mustChange(await request().input('project', sql.Int, project).input('id', sql.Int, id).input('kind', sql.VarChar(12), to.kind).input('body', sql.NVarChar(600), to.body)
       .input('responsible', sql.NVarChar(200), to.responsible).input('date', sql.VarChar(10), to.date).input('who', sql.NVarChar(320), person).input('now', sql.DateTime2(3), new Date())
-      .query(`UPDATE dbo.chat_project_memory SET kind = @kind, body = @body, responsible = @responsible, item_date = CONVERT(date, @date, 23), updated_by = @who, updated_at = @now
+      .query(`UPDATE dbo.chat_project_memory SET kind = @kind, body = @body, responsible = @responsible, item_date = CONVERT(date, @date, 23), updated_by = @who, updated_at = @now OUTPUT INSERTED.id_memory
               WHERE id_memory = @id AND id_project = @project AND status = 'active';`));
     return note(request, project, id, 'edit', memoryLine(item), memoryLine(to), person);
   });
@@ -154,7 +157,7 @@ export async function correctMemory(project: number, id: number, to: MemoryInput
 export async function eraseMemory(project: number, id: number, person: string): Promise<void> {
   await change(project, async (request) => {
     mustChange(await request().input('project', sql.Int, project).input('id', sql.Int, id).input('who', sql.NVarChar(320), person).input('now', sql.DateTime2(3), new Date())
-      .query(`UPDATE dbo.chat_project_memory SET body = N'', responsible = NULL, status = 'removed', updated_by = @who, updated_at = @now
+      .query(`UPDATE dbo.chat_project_memory SET body = N'', responsible = NULL, status = 'removed', updated_by = @who, updated_at = @now OUTPUT INSERTED.id_memory
               WHERE id_memory = @id AND id_project = @project AND NOT (status = 'removed' AND body = N'');`));
     await request().input('project', sql.Int, project).input('id', sql.Int, id).query(`
       UPDATE dbo.chat_project_memory_log SET before_text = NULL, after_text = NULL WHERE id_project = @project AND id_memory = @id;
@@ -164,12 +167,15 @@ export async function eraseMemory(project: number, id: number, person: string): 
   });
 }
 
+/** `index`: the place of the item in the request. The text never comes back: it can be a secret. */
+export interface AgentMemoryResult { added: number; replaced: number; resolved: number; skipped: number; refused: Array<{ index: number; messageId: number; reason: string }> }
+
 /**
- * What an agent learned in one turn. Every item names a message of that conversation. Left out (`skipped`): what repeats the memory or this
+ * What an agent learned in one turn. Every item names a message of that conversation. Left out, each one with its reason (`refused`): what repeats the memory or this
  * same batch, what a person removed, secrets and personal data, and what would change the words of a person without a later message of a person.
  */
-export async function applyAgentMemory(project: number, conversation: number, agent: { id: number; name: string }, operations: MemoryOperation[]): Promise<{ added: number; replaced: number; resolved: number; skipped: number }> {
-  const result = { added: 0, replaced: 0, resolved: 0, skipped: 0 };
+export async function applyAgentMemory(project: number, conversation: number, agent: { id: number; name: string }, operations: MemoryOperation[]): Promise<AgentMemoryResult> {
+  const result: AgentMemoryResult = { added: 0, replaced: 0, resolved: 0, skipped: 0, refused: [] };
   const who = agent.name.slice(0, 320);
   await change(project, async (request) => {
     const known = await read(request(), project);
@@ -180,18 +186,28 @@ export async function applyAgentMemory(project: number, conversation: number, ag
     /** Said before, or removed by a person. From the message of an erased item nothing is learned again. */
     const repeated = (o: MemoryOperation & { op: 'add' }, target?: { id: number }) =>
       known.some((k) => k.id !== target?.id && (k.status === 'active' || k.status === 'removed') && (isErased(k) ? k.idMessage === o.messageId : sameMemory(k.body, o.body)));
-    for (const o of operations) {
-      const target = known.find((k) => k.id === (o.op === 'add' ? o.replaces : o.id) && k.status === 'active');
+    const refusal = (o: MemoryOperation, target: MemoryItem | undefined): string | null => {
       const message = real.get(o.messageId);
-      if (!message || (o.op === 'resolve' && !target) || (target && isOfPerson(target) && (message.role !== 'user' || personHasLastWord(target, message.sent_at)))) {
+      if (!message) return 'El mensaje de origen no está en esta conversación.';
+      if (o.op === 'resolve' && !target) return 'Ese recuerdo ya no está vigente.';
+      if (target && isOfPerson(target) && (message.role !== 'user' || personHasLastWord(target, message.sent_at))) return 'Una persona escribió ese recuerdo. Solo cambia con un mensaje posterior de una persona.';
+      if (o.op === 'resolve') return null;
+      const problem = memoryProblem(o);
+      if (problem) return problem;
+      if (repeated(o, target)) return 'Ya está en la memoria, o una persona lo retiró.';
+      return !target && known.filter((k) => k.status === 'active').length >= MAX_ACTIVE_MEMORY ? `La memoria ya tiene ${MAX_ACTIVE_MEMORY} recuerdos vigentes.` : null;
+    };
+    for (const [index, o] of operations.entries()) {
+      const target = known.find((k) => k.id === (o.op === 'add' ? o.replaces : o.id) && k.status === 'active');
+      const reason = refusal(o, target);
+      if (reason) {
         result.skipped++;
+        result.refused.push({ index, messageId: o.messageId, reason });
       } else if (o.op === 'resolve') {
         await setStatus(request, project, o.id, 'resolved', null, who);
         await note(request, project, o.id, 'resolved', memoryLine(target!), null, who);
         target!.status = 'resolved';
         result.resolved++;
-      } else if (memoryProblem(o) || repeated(o, target) || (!target && known.filter((k) => k.status === 'active').length >= MAX_ACTIVE_MEMORY)) {
-        result.skipped++;
       } else {
         const id = await insert(request, project, o, { conversation, message: o.messageId, agent: agent.id, person: null }, who);
         known.push({
