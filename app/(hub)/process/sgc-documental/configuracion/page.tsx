@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, Checkbox, Group, Loader, Modal, MultiSelect
 import SgcSelect from '../../../../../components/sgc/SgcSelect';
 import { IconAlertTriangle, IconCheck, IconEdit, IconPlus, IconSettings } from '@tabler/icons-react';
 import SgcCargoMembers from '../../../../../components/sgc/SgcCargoMembers';
+import SgcSharedAccounts from '../../../../../components/sgc/SgcSharedAccounts';
 import SgcApprovers from '../../../../../components/sgc/SgcApprovers';
 import SgcCompanySettings from '../../../../../components/sgc/SgcCompanySettings';
 import SgcHeaderTemplates from '../../../../../components/sgc/SgcHeaderTemplates';
@@ -134,6 +135,7 @@ function Configuracion({ company }: { company: SgcCompanyAccess }) {
           <Tabs.Tab value='tipos-documentales'>Tipos documentales</Tabs.Tab>
           <Tabs.Tab value='cargos'>Personas por cargo</Tabs.Tab>
           <Tabs.Tab value='aprobadores'>Aprobadores autorizados</Tabs.Tab>
+          <Tabs.Tab value='cuentas-compartidas'>Cuentas compartidas</Tabs.Tab>
           <Tabs.Tab value='encabezados'>Encabezados</Tabs.Tab>
           <Tabs.Tab value='empresa'>Encabezado y divulgación</Tabs.Tab>
         </Tabs.List>
@@ -348,6 +350,10 @@ function Configuracion({ company }: { company: SgcCompanyAccess }) {
 
         <Tabs.Panel value='cargos'>
           <SgcCargoMembers idCompany={company.idCompany} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value='cuentas-compartidas'>
+          <SgcSharedAccounts idCompany={company.idCompany} />
         </Tabs.Panel>
 
         <Tabs.Panel value='aprobadores'>

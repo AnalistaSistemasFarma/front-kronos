@@ -65,6 +65,9 @@ export const SGC_AUDIT_ACTIONS = {
   verificacionQr: 'documento.verificacion_qr',
   cargoPersonaAgregada: 'cargo.persona_agregada',
   cargoPersonaRetirada: 'cargo.persona_retirada',
+  // COD-09 / URS-ACC-01: shared (non-personal) accounts are read-only in the SGC.
+  sharedAccountAdded: 'shared_account.added',
+  sharedAccountDeactivated: 'shared_account.deactivated',
   // Sprint 5: relaciones, vencimientos, iCal y solicitudes de acceso.
   relacionAgregada: 'relacion.agregada',
   relacionRetirada: 'relacion.retirada',

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getActiveSgcCompanyIds, getSgcAccessForUser, type SgcAccessDb } from '../access';
 import { SGC_SUBPROCESS_URLS } from '../constants';
 
-function fakeDb(grants: { url: string; id: number; name: string }[], activeIds: number[]) {
+function fakeDb(grants: { url: string; id: number; name: string }[], activeIds: number[], sharedIds: number[] = []) {
   const subprocessFindMany = vi.fn().mockResolvedValue(
     grants.map((g) => ({
       subprocess: { subprocess_url: g.url },
@@ -13,6 +13,7 @@ function fakeDb(grants: { url: string; id: number; name: string }[], activeIds: 
   const db = {
     subprocessUserCompany: { findMany: subprocessFindMany },
     sgcCompanyConfig: { findMany: configFindMany },
+    $queryRaw: vi.fn().mockResolvedValue(sharedIds.map((id) => ({ id_company: id }))),
   } as unknown as SgcAccessDb;
   return { db, subprocessFindMany, configFindMany };
 }
@@ -43,4 +44,20 @@ describe('SGC · lectura del acceso desde la base', () => {
     const { db } = fakeDb([{ url: SGC_SUBPROCESS_URLS.lectura, id: 1, name: 'FARMALOGICA S.A.' }], [3]);
     expect(await getSgcAccessForUser(db, 'x@gsslatam.com')).toEqual([]);
   });
+
+  it('[COD-09][URS-ACC-01] a shared account keeps reading but loses every write flag in that company only', async () => {
+    const { db } = fakeDb(
+      [
+        { url: SGC_SUBPROCESS_URLS.calidad, id: 3, name: 'ONELATAMPHARMA' },
+        { url: SGC_SUBPROCESS_URLS.gestion, id: 4, name: 'RYAN' },
+      ],
+      [3, 4],
+      [3]
+    );
+    const access = await getSgcAccessForUser(db, 'calidad@olp.co');
+    expect(access.find((a) => a.idCompany === 3)).toMatchObject({ canRead: true, canManage: false, canQuality: false, canAdminFlows: false, sharedAccount: true });
+    expect(access.find((a) => a.idCompany === 4)).toMatchObject({ canRead: true, canManage: true });
+    expect(access.find((a) => a.idCompany === 4)?.sharedAccount).toBeUndefined();
+  });
 });
+
