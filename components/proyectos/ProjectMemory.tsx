@@ -1,7 +1,7 @@
 'use client';
 
 import { ActionIcon, Alert, Badge, Button, Card, Divider, Group, Loader, Menu, Modal, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
-import { IconBrain, IconCheck, IconDots, IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconBrain, IconCheck, IconDots, IconPencil, IconPlus, IconTrash, IconTrashX } from '@tabler/icons-react';
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { MAX_MEMORY_BODY, MEMORY_KINDS, MEMORY_STATUS, type MemoryItem, type MemoryKind } from '../../lib/proyectos/project-memory-rules';
@@ -11,11 +11,12 @@ interface Answer {
   items: MemoryItem[];
   history: Array<{ id: number; action: string; before: string | null; after: string | null; who: string; at: string }>;
   canEdit: boolean;
+  canErase?: boolean;
 }
 
 const EMPTY = { kind: 'decision' as MemoryKind, body: '', responsible: '', date: '' };
 const TINT: Record<MemoryKind, string> = { decision: 'blue', agreement: 'teal', owner: 'violet', open_point: 'orange', fact: 'gray' };
-const DID: Record<string, string> = { add: 'Agregó', edit: 'Corrigió', superseded: 'Reemplazó', resolved: 'Marcó como resuelto', removed: 'Retiró' };
+const DID: Record<string, string> = { add: 'Agregó', edit: 'Corrigió', superseded: 'Reemplazó', resolved: 'Marcó como resuelto', removed: 'Retiró', erased: 'Borró definitivamente un recuerdo' };
 
 /** What the agents of the project remember: with its source, and open to correction. */
 export function ProjectMemory({ base, onOpenConversation }: { base: string; onOpenConversation: (id: number) => void }) {
@@ -23,6 +24,7 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
   const [error, setError] = useState('');
   const [old, setOld] = useState(false);
   const [form, setForm] = useState<(typeof EMPTY & { id?: number }) | null>(null);
+  const [erasing, setErasing] = useState<MemoryItem | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -39,6 +41,7 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
     if (!r.ok) return toast.error(r.error);
     toast.success(done);
     setForm(null);
+    setErasing(null);
     await load();
   };
 
@@ -94,7 +97,7 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
                 </Button>
               )}
             </div>
-            {data.canEdit && m.status === 'active' && (
+            {((data.canEdit && m.status === 'active') || data.canErase) && (
               <Menu position='bottom-end' withinPortal>
                 <Menu.Target>
                   <ActionIcon variant='subtle' color='gray' aria-label='Opciones del recuerdo'>
@@ -102,17 +105,29 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
                   </ActionIcon>
                 </Menu.Target>
                 <Menu.Dropdown>
-                  <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setForm({ id: m.id, kind: m.kind, body: m.body, responsible: m.responsible ?? '', date: m.date })}>
-                    Corregir
-                  </Menu.Item>
-                  {m.kind === 'open_point' && (
-                    <Menu.Item leftSection={<IconCheck size={16} />} onClick={() => void send('PATCH', { id: m.id, action: 'resolved' }, 'Marcado como resuelto.')}>
-                      Marcar como resuelto
+                  {data.canEdit && m.status === 'active' && (
+                    <>
+                      <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => setForm({ id: m.id, kind: m.kind, body: m.body, responsible: m.responsible ?? '', date: m.date })}>
+                        Corregir
+                      </Menu.Item>
+                      {m.kind === 'open_point' && (
+                        <Menu.Item leftSection={<IconCheck size={16} />} onClick={() => void send('PATCH', { id: m.id, action: 'resolved' }, 'Marcado como resuelto.')}>
+                          Marcar como resuelto
+                        </Menu.Item>
+                      )}
+                      <Menu.Item
+                        leftSection={<IconTrash size={16} />}
+                        onClick={() => void send('PATCH', { id: m.id, action: 'removed' }, 'Retirado. Los asistentes ya no lo usan. El texto queda en el historial.')}
+                      >
+                        Retirar
+                      </Menu.Item>
+                    </>
+                  )}
+                  {data.canErase && (
+                    <Menu.Item color='red' leftSection={<IconTrashX size={16} />} onClick={() => setErasing(m)}>
+                      Borrar definitivamente
                     </Menu.Item>
                   )}
-                  <Menu.Item color='red' leftSection={<IconTrash size={16} />} onClick={() => void send('PATCH', { id: m.id, action: 'removed' }, 'Retirado. Los asistentes ya no lo usan.')}>
-                    Retirar
-                  </Menu.Item>
                 </Menu.Dropdown>
               </Menu>
             )}
@@ -130,6 +145,24 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
           ))}
         </>
       )}
+      <Modal opened={erasing !== null} onClose={() => setErasing(null)} title='Borrar definitivamente' centered>
+        <Stack>
+          <Text size='sm'>
+            Se borra el texto de este recuerdo y de su historial. Nadie lo podrá ver ni recuperar. Queda quién lo borró y cuándo. El mensaje de donde salió sigue en su conversación.
+          </Text>
+          <Text size='sm' c='dimmed' lineClamp={4} style={{ overflowWrap: 'anywhere' }}>
+            {erasing?.body}
+          </Text>
+          <Group justify='flex-end'>
+            <Button variant='default' onClick={() => setErasing(null)}>
+              Cancelar
+            </Button>
+            <Button color='red' loading={saving} onClick={() => void send('PATCH', { id: erasing?.id, action: 'erase' }, 'Borrado definitivamente.')} data-testid='project-memory-erase'>
+              Borrar
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       <Modal opened={form !== null} onClose={() => setForm(null)} title={form?.id ? 'Corregir el recuerdo' : 'Agregar a la memoria'} centered>
         {form && (
           <Stack>

@@ -3,7 +3,7 @@ import { badRequest, forbidden, jsonNoStore, readJsonBody, serverError } from '.
 import { archivedProject, guardProject } from '../../../../../lib/chat/projects-guard';
 import { capabilitiesFor } from '../../../../../lib/chat/projects-rules';
 import { hoyBogota } from '../../../../../lib/proyectos/cronograma-rules';
-import { addMemory, correctMemory, listProjectMemory, memoryHistory, MemoryError } from '../../../../../lib/proyectos/project-memory';
+import { addMemory, correctMemory, eraseMemory, listProjectMemory, memoryHistory, MemoryError } from '../../../../../lib/proyectos/project-memory';
 import { validateMemory } from '../../../../../lib/proyectos/project-memory-rules';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +11,9 @@ export const dynamic = 'force-dynamic';
 /**
  * MEMORY of a project: what its agents remember. Every member sees it; owners and editors correct it.
  *
- *   GET    { items[], history[], canEdit }   items: also what is no longer valid
+ *   GET    { items[], history[], canEdit, canErase }   items: also what is no longer valid
  *   POST   { kind, body, responsible?, date? }
- *   PATCH  { id, action: 'edit' | 'resolved' | 'removed', kind?, body?, responsible?, date? }
+ *   PATCH  { id, action: 'edit' | 'resolved' | 'removed' | 'erase', kind?, body?, responsible?, date? }   erase: only the owner, in any state
  */
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -25,7 +25,7 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
     if ('response' in guard) return guard.response;
     const { idProject, role, archived } = guard.project;
     const [items, history] = await Promise.all([listProjectMemory(idProject, true), memoryHistory(idProject)]);
-    return jsonNoStore({ items, history, canEdit: !archived && capabilitiesFor(role).contribute });
+    return jsonNoStore({ items, history, canEdit: !archived && capabilitiesFor(role).contribute, canErase: !archived && capabilitiesFor(role).removeAny });
   } catch (error) {
     return failure('GET /api/proyectos/[id]/memoria', error);
   }
@@ -58,16 +58,21 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
     const guard = await editor(params);
     if ('response' in guard) return guard.response;
     const body = await readJsonBody(request);
-    const item = (await listProjectMemory(guard.project.idProject)).find((m) => m.id === body?.id);
-    if (!body || !item) return jsonNoStore({ error: 'Ese recuerdo ya no está vigente. Actualice la página.' }, { status: 404 });
+    const id = body?.id;
+    if (!body || typeof id !== 'number' || !Number.isInteger(id)) return badRequest('Solicitud no válida.');
+    if (body.action === 'erase') {
+      if (!capabilitiesFor(guard.project.role).removeAny) return forbidden('Solo el dueño del proyecto borra un recuerdo definitivamente.');
+      await eraseMemory(guard.project.idProject, id, guard.user.email);
+      return jsonNoStore({ ok: true });
+    }
     if (body.action === 'resolved' || body.action === 'removed') {
-      await correctMemory(guard.project.idProject, item, body.action, guard.user.email);
+      await correctMemory(guard.project.idProject, id, body.action, guard.user.email);
       return jsonNoStore({ ok: true });
     }
     if (body.action !== 'edit') return badRequest('Acción desconocida.');
     const memory = validateMemory(body, hoyBogota());
     if ('error' in memory) return badRequest(memory.error);
-    await correctMemory(guard.project.idProject, item, memory.value, guard.user.email);
+    await correctMemory(guard.project.idProject, id, memory.value, guard.user.email);
     return jsonNoStore({ ok: true });
   } catch (error) {
     return failure('PATCH /api/proyectos/[id]/memoria', error);

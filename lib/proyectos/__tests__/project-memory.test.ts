@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { personHasLastWord, sameMemory, validateMemory, validateOperations } from '../project-memory-rules';
 
-const m = vi.hoisted(() => ({ guard: vi.fn(), list: vi.fn(), add: vi.fn(), correct: vi.fn(), agent: vi.fn(), gate: vi.fn(), apply: vi.fn() }));
+const m = vi.hoisted(() => ({ guard: vi.fn(), list: vi.fn(), add: vi.fn(), correct: vi.fn(), erase: vi.fn(), agent: vi.fn(), gate: vi.fn(), apply: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('../../chat/projects-guard', () => ({ guardProject: m.guard, archivedProject: () => new Response(null, { status: 403 }) }));
 vi.mock('../../chat/http', () => {
@@ -13,9 +13,13 @@ vi.mock('../../chat/http', () => {
 });
 vi.mock('../../chat/agent-auth', () => ({ authenticateAgent: m.agent }));
 vi.mock('../../chat/projects', () => ({ assertAgentProjectConversation: m.gate }));
-vi.mock('../project-memory', () => ({ listProjectMemory: m.list, memoryHistory: async () => [], addMemory: m.add, correctMemory: m.correct, applyAgentMemory: m.apply, MemoryError: class extends Error {} }));
+vi.mock('../project-memory', () => ({
+  listProjectMemory: m.list, memoryHistory: async () => [], addMemory: m.add, correctMemory: m.correct, eraseMemory: m.erase, applyAgentMemory: m.apply,
+  MemoryError: class extends Error { constructor(message: string, readonly status: number) { super(message); } },
+}));
 
 import { GET, PATCH, POST } from '../../../app/api/proyectos/[id]/memoria/route';
+import { MemoryError } from '../project-memory';
 import { POST as AGENT } from '../../../app/api/chat/agent/projects/memory/route';
 
 const today = '2026-12-25';
@@ -34,7 +38,7 @@ describe('rules', () => {
   it('accepts an item and uses today without a date', () => {
     expect(validateMemory({ ...good, responsible: ' Ana  Ruiz ' }, today)).toEqual({ value: { kind: 'decision', body: good.body, responsible: 'Ana Ruiz', date: today } });
   });
-  it.each([[{ kind: 'x' }], [{ kind: 'toString' }], [{ body: 'no' }], [{ body: 'x'.repeat(601) }], [{ date: '2026-13-01' }], [{ date: '2027-01-01' }], [{ date: 'ayer' }]])('rejects %o', (change) => {
+  it.each([[{ kind: 'x' }], [{ kind: 'toString' }], [{ body: 'no' }], [{ body: 'x'.repeat(601) }], [{ date: '2026-13-01' }], [{ date: '2026-02-30' }], [{ date: '0000-01-01' }], [{ date: '1999-12-31' }], [{ date: '2027-01-01' }], [{ date: 'ayer' }]])('rejects %o', (change) => {
     expect(validateMemory({ ...good, ...change }, today)).toHaveProperty('error');
   });
   it('asks for the source message of every operation', () => {
@@ -44,17 +48,26 @@ describe('rules', () => {
     }
   });
   it('an old message does not undo the correction of a person', () => {
-    const item = { byAgent: true, updatedBy: 'Ana', updatedAt: '2026-12-26T05:22:39.044Z', date: '2026-12-26' };
+    const item = { byAgent: true, updatedBy: 'Ana', updatedAt: '2026-12-26T05:22:39.044Z', createdAt: '2026-12-20T05:00:00.000Z' };
     expect(personHasLastWord(item, '2026-12-26T05:21:40.000Z')).toBe(true);
     expect(personHasLastWord(item, '2026-12-26T05:30:00.000Z')).toBe(false);
-    expect(personHasLastWord({ ...item, updatedBy: null, updatedAt: null }, '2026-12-20T05:00:00.000Z')).toBe(false);
-    expect(personHasLastWord({ byAgent: false, updatedBy: null, updatedAt: null, date: '2026-12-26' }, '2026-12-25T05:00:00.000Z')).toBe(true);
+    expect(personHasLastWord({ ...item, updatedBy: null, updatedAt: null }, '2026-12-19T05:00:00.000Z')).toBe(false);
+    // What a person wrote counts from the moment of writing, not from the date of the fact.
+    const written = { byAgent: false, updatedBy: null, updatedAt: null, createdAt: '2026-12-26T15:00:00.000Z' };
+    expect(personHasLastWord(written, '2026-12-26T14:59:00.000Z')).toBe(true);
+    expect(personHasLastWord(written, '2026-12-26T15:01:00.000Z')).toBe(false);
   });
 
   it('knows the same fact with other accents and order', () => {
     expect(sameMemory('Se usará el envase de vidrio ámbar', 'el envase de vidrio ambar se usara')).toBe(true);
     expect(sameMemory('Se usa el envase de vidrio', 'Se usa el envase de plástico reciclado')).toBe(false);
   });
+  it.each([
+    ['El proveedor entrega los envases en 10 días', 'El proveedor entrega los envases en 20 días', false],
+    ['El comité aprobó comprar el equipo de la planta nueva', 'El comité no aprobó comprar el equipo de la planta nueva', false],
+    ['El lote tiene 1.000 unidades', 'El lote tiene 1000 unidades', true],
+    ['La tasa es 3,5 por ciento', 'La tasa es 35 por ciento', false],
+  ])('numbers and "no" make another fact: %s / %s', (a, b, same) => expect(sameMemory(a, b)).toBe(same));
 });
 
 describe('members', () => {
@@ -70,8 +83,22 @@ describe('members', () => {
     expect((await POST(req(good), params)).status).toBe(200);
     expect((await PATCH(req({ id: 3, action: 'removed' }), params)).status).toBe(200);
     expect((await PATCH(req({ id: 3, action: 'edit', ...good }), params)).status).toBe(200);
+    m.correct.mockRejectedValueOnce(new MemoryError('gone', 404));
     expect((await PATCH(req({ id: 99, action: 'removed' }), params)).status).toBe(404);
+    expect((await PATCH(req({ id: '3', action: 'removed' }), params)).status).toBe(400);
     expect((await PATCH(req({ id: 3, action: 'other' }), params)).status).toBe(400);
+  });
+  it('only the owner deletes for ever', async () => {
+    for (const role of ['reader', 'editor']) {
+      as(role);
+      expect(await (await GET(req(), params)).json()).toMatchObject({ canErase: false });
+      expect((await PATCH(req({ id: 3, action: 'erase' }), params)).status).toBe(403);
+    }
+    expect(m.erase).not.toHaveBeenCalled();
+    as('owner');
+    expect(await (await GET(req(), params)).json()).toMatchObject({ canErase: true });
+    expect((await PATCH(req({ id: 3, action: 'erase' }), params)).status).toBe(200);
+    expect(m.erase).toHaveBeenCalledWith(7, 3, 'a@b.co');
   });
   it('nobody writes in an archived project, and a stranger gets the answer of the gate', async () => {
     as('owner', true);

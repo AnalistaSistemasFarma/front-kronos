@@ -65,7 +65,7 @@ function project(canEdit: boolean) {
   };
 }
 
-async function open(page: Page, { canEdit = true, rows = ROWS(), dark = false } = {}) {
+async function open(page: Page, { canEdit = true, canErase = canEdit, rows = ROWS(), dark = false } = {}) {
   const sent: Array<{ method: string; body: Record<string, unknown> }> = [];
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: 'gss' };
   await page.addInitScript((t) => localStorage.setItem('theme', t), theme.colorScheme);
@@ -99,11 +99,14 @@ async function open(page: Page, { canEdit = true, rows = ROWS(), dark = false } 
   await page.route(/\/api\/proyectos\/4\/equipo/, (r) => r.fulfill({ json: { items: [] } }));
   await page.route(/\/api\/proyectos\/4\/memoria/, async (r) => {
     const request = r.request();
-    if (request.method() === 'GET') return r.fulfill({ json: { items: rows, history: rows.length ? HISTORY : [], canEdit } });
+    if (request.method() === 'GET') return r.fulfill({ json: { items: rows, history: rows.length ? HISTORY : [], canEdit, canErase } });
     const body = request.postDataJSON() as Record<string, unknown>;
     sent.push({ method: request.method(), body });
     if (request.method() === 'POST') rows.unshift(row(9, String(body.kind), String(body.body), { author: 'Laura', byAgent: false }));
-    else rows.forEach((m) => m.id === body.id && (m.status = String(body.action)));
+    else if (body.action === 'erase') {
+      const at = rows.findIndex((m) => m.id === body.id);
+      rows.splice(at, 1);
+    } else rows.forEach((m) => m.id === body.id && (m.status = String(body.action)));
     return r.fulfill({ json: { ok: true } });
   });
   await page.goto('/process/proyectos/4?seccion=memoria');
@@ -151,6 +154,34 @@ test.describe('Projects · memory of the project', () => {
       await expect.poll(() => sent[1]).toMatchObject({ method: 'PATCH', body: { id: 3, action: 'resolved' } });
     });
   }
+
+  for (const [name, viewport] of [
+    ['phone', { width: 390, height: 844 }],
+    ['desktop', { width: 1366, height: 900 }],
+  ] as const) {
+    test(`${name}: the owner deletes a replaced item for ever, after a confirmation`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const sent = await open(page);
+      await page.getByText('Ver también lo reemplazado y lo retirado').click();
+      const replaced = items(page).filter({ hasText: 'cada viernes' });
+      await replaced.getByRole('button', { name: 'Opciones del recuerdo' }).click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Borrar definitivamente']);
+      await page.getByRole('menuitem', { name: 'Borrar definitivamente' }).click();
+      await expect(page.getByText('Nadie lo podrá ver ni recuperar.')).toBeVisible();
+      expect(sent).toEqual([]);
+      await capturar(page, `memory-${name}-erase`);
+      await page.getByTestId('project-memory-erase').click();
+      await expect(replaced).toHaveCount(0);
+      expect(sent).toMatchObject([{ method: 'PATCH', body: { id: 5, action: 'erase' } }]);
+    });
+  }
+
+  test('an editor does not see the option to delete for ever', async ({ page }) => {
+    await open(page, { canErase: false });
+    await items(page).first().getByRole('button', { name: 'Opciones del recuerdo' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Retirar' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Borrar definitivamente' })).toHaveCount(0);
+  });
 
   test('a reader sees the memory but cannot change it', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
