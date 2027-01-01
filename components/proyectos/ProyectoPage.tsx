@@ -167,10 +167,20 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [escritorio]);
   const [aviso, setAviso] = useState<Aviso>(null);
+  const tabStripRef = useRef<HTMLDivElement>(null);
   const [seccion, setSeccion] = useState<Seccion>(() => {
     const s = searchParams.get('seccion');
     return esSeccion(s) ? s : 'conversaciones';
   });
+  // On the phone the strip has more tabs than the screen: the active one goes to the center. Only the strip moves, not the page.
+  const loaded = Boolean(proyecto);
+  useEffect(() => {
+    const strip = tabStripRef.current;
+    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (!strip || !tab) return;
+    const [outer, inner] = [strip.getBoundingClientRect(), tab.getBoundingClientRect()];
+    strip.scrollLeft += inner.left + inner.width / 2 - (outer.left + outer.width / 2);
+  }, [seccion, escritorio, loaded]);
   const [idConversacion, setIdConversacion] = useState<number | null>(() => {
     const n = Number(searchParams.get('conversacion'));
     return Number.isInteger(n) && n > 0 ? n : null;
@@ -1069,7 +1079,7 @@ export default function ProyectoPage({ idProject }: { idProject: number }) {
           <ScheduleCompact schedule={proyecto.schedule} />
         </Box>
       )}
-      <div className={css.pestanas}>
+      <div className={css.pestanas} ref={tabStripRef}>
         <Tabs value={seccion} onChange={(v) => esSeccion(v) && setSeccion(v)} variant='default'>
           <Tabs.List>
             {SECCIONES.map((s) => (

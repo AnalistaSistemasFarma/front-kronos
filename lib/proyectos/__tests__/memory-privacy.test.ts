@@ -25,6 +25,21 @@ describe('what never enters the memory of a project', () => {
     ['La contraseña del portal es [dato reservado]', null],
   ])('normal work passes: %s', (body, responsible) => expect(problem(body, responsible)).toBeNull());
 
+  /** Who does the task is not who receives the pay. */
+  it.each([
+    'Las comisiones se calculan con la tabla del sistema.', 'Revisa las comisiones del trimestre.', 'La nómina se aprueba antes del cierre.', 'Liquidar la nómina y enviar el archivo.',
+    'La liquidación de comisiones se valida con el reporte.', 'Aprueba los bonos del trimestre.',
+  ])('a task about pay, with its responsible: %s', (body) => expect(problem(body, 'Pedro Quintero')).toBeNull());
+  it.each([
+    'Recibe comisiones', 'Comisión: 5.000.000', 'Comisiones altas este mes', 'Su comisión se calcula con la tabla del sistema.', 'Las comisiones se calculan al 5 % de la venta.',
+    'Las comisiones se calculan al cinco por ciento.', 'Se aprobó un bono por desempeño', 'Revisa el informe. Bono pendiente.', 'Revisa la nómina y gana comisiones', 'Revisa la nómina. Fue despedido.', 'Revisa el informe. Fue despedido.',
+    'Las comisiones se calculan con su sueldo', 'Revisa la nómina. Tiene cáncer.', 'Fue despedido', 'Diagnóstico: cáncer', 'Revisa la nómina. Embargo en curso.',
+  ])('still refused beside a person: %s', (body) => expect(problem(body, 'Pedro Quintero')).toContain('Ley 1581'));
+  it('a person in the body is always read complete', () => {
+    expect(problem('Las comisiones de Pedro se calculan con la tabla.', 'Luis Gómez')).toContain('Ley 1581');
+    expect(problem('Revisa la nómina de Pedro Quintero.', 'Luis Gómez')).toContain('Ley 1581');
+  });
+
   it('uses the same rules as the runtime of the agents', () => {
     const rules = readFileSync(path.join(__dirname, '../../agent-talks/personal-data-rules.json'));
     expect(createHash('sha256').update(rules).digest('hex')).toBe('92e9a50ba1181987a1cbe0656b660063e43886fe485850c97748371607804266');

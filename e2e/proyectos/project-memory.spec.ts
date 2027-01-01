@@ -65,7 +65,12 @@ function project(canEdit: boolean) {
   };
 }
 
-async function open(page: Page, { canEdit = true, canErase = canEdit, rows = ROWS(), dark = false } = {}) {
+interface Options { canEdit?: boolean; canErase?: boolean; rows?: Row[]; dark?: boolean; failures?: number }
+
+async function open(page: Page, options: Options = {}) {
+  const { canEdit = true, rows = ROWS(), dark = false } = options;
+  const { canErase = canEdit } = options;
+  let failures = options.failures ?? 0;
   const sent: Array<{ method: string; body: Record<string, unknown> }> = [];
   const theme = { colorScheme: dark ? 'dark' : 'light', themePalette: 'gss' };
   await page.addInitScript((t) => localStorage.setItem('theme', t), theme.colorScheme);
@@ -99,6 +104,7 @@ async function open(page: Page, { canEdit = true, canErase = canEdit, rows = ROW
   await page.route(/\/api\/proyectos\/4\/equipo/, (r) => r.fulfill({ json: { items: [] } }));
   await page.route(/\/api\/proyectos\/4\/memoria/, async (r) => {
     const request = r.request();
+    if (request.method() === 'GET' && failures-- > 0) return r.fulfill({ status: 500, json: { error: 'No se pudo leer la memoria.' } });
     if (request.method() === 'GET') return r.fulfill({ json: { items: rows, history: rows.length ? HISTORY : [], canEdit, canErase } });
     const body = request.postDataJSON() as Record<string, unknown>;
     sent.push({ method: request.method(), body });
@@ -110,7 +116,7 @@ async function open(page: Page, { canEdit = true, canErase = canEdit, rows = ROW
     return r.fulfill({ json: { ok: true } });
   });
   await page.goto('/process/proyectos/4?seccion=memoria');
-  await expect(page.getByTestId('project-memory')).toBeVisible();
+  await expect(page.getByTestId(options.failures ? 'project-memory-error' : 'project-memory')).toBeVisible();
   return sent;
 }
 
@@ -140,6 +146,7 @@ test.describe('Projects · memory of the project', () => {
 
       await page.getByTestId('project-memory-new').click();
       await expect(page.getByTestId('project-memory-save')).toBeDisabled();
+      await expect(page.getByText('Si la deja vacía, se guarda la fecha de hoy.')).toBeVisible();
       await page.getByTestId('project-memory-body').fill('El informe se envía en PDF.');
       await capturar(page, `memory-${name}-form`);
       await page.getByTestId('project-memory-save').click();
@@ -187,9 +194,29 @@ test.describe('Projects · memory of the project', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, { canEdit: false });
     await expect(items(page)).toHaveCount(4);
+    await expect(page.getByText('avise al dueño o a un editor')).toBeVisible();
+    await expect(page.getByText('corríjalo aquí')).toHaveCount(0);
     await expect(page.getByTestId('project-memory-new')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Opciones del recuerdo' })).toHaveCount(0);
     await capturar(page, 'memory-phone-reader');
+  });
+
+  test('after an error the person tries again and sees the list', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, { failures: 2 }); // The development server mounts the section twice.
+    await capturar(page, 'memory-phone-error');
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Reintentar' }).click({ timeout: 1000 });
+      await expect(items(page)).toHaveCount(4, { timeout: 1000 });
+    }).toPass();
+    await expect(page.getByTestId('project-memory-error')).toHaveCount(0);
+  });
+
+  test('on the phone the active tab is always in view', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+    await expect(page.getByTestId('proyecto-tab-memoria')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId('proyecto-tab-conversaciones')).not.toBeInViewport({ ratio: 1 });
   });
 
   test('empty memory explains how it is filled, in dark mode too', async ({ page }) => {

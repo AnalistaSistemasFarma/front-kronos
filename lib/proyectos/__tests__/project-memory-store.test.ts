@@ -28,7 +28,8 @@ vi.mock('../../mssqlPool', () => {
       if (text.includes('UPDATE dbo.chat_project_memory SET')) {
         const row = db.lost ? undefined : db.rows.find((r) => r.id_memory === i.id && (text.includes("status = 'active';") ? r.status === 'active' : !(r.status === 'removed' && r.body === '')));
         if (row) Object.assign(row, text.includes("body = N''") ? { body: '', status: 'removed' } : i.status ? { status: i.status } : { body: i.body });
-        return { recordset: [], rowsAffected: [row ? 1 : 0] };
+        // As with SET NOCOUNT ON in the connection: no count, only the rows of OUTPUT.
+        return { recordset: row && text.includes('OUTPUT INSERTED.id_memory') ? [{ id_memory: row.id_memory }] : [], rowsAffected: [] };
       }
       if (text.includes('FROM dbo.chat_project_memory m')) return { recordset: db.rows.filter((r) => !text.includes("AND m.status = 'active'") || r.status === 'active').map((r) => ({ ...r })) };
       if (text.includes('SELECT TOP 60')) return { recordset: [{ id: 1, action: 'add', before: null, after: 'Dato: la clave es Azul-2026', who: 'Ana', at: 'x' }] };
@@ -117,6 +118,21 @@ describe('agents', () => {
   it('leaves out secrets and personal data, and keeps the rest of the batch', async () => {
     expect(await apply(add('La contraseña es Verano2026*'), add('Pedro Quintero identificado con 1020456789'), add('Se usa el envase de vidrio.'))).toMatchObject({ added: 1, skipped: 2 });
     expect(JSON.stringify(db.run)).not.toContain('Verano2026');
+  });
+  it('says why it left out each item, without its text', async () => {
+    db.rows = [row(1, 'El informe se entrega el viernes.', { id_agent: null, id_message: null }), row(2, 'Se usa el envase de vidrio.')];
+    const { refused, skipped } = await apply(
+      add('La contraseña es Verano2026*'), add('Pedro Quintero identificado con 1020456789'), add('Se usa el envase de vidrio.'), add('Se cambia el color.', 99), add('El comité es el martes.'),
+      { op: 'resolve', id: 50, messageId: 5 }, { op: 'resolve', id: 1, messageId: 6 },
+    );
+    expect(skipped).toBe(6);
+    expect(refused.map((r) => [r.index, r.messageId])).toEqual([[0, 5], [1, 5], [2, 5], [3, 99], [5, 5], [6, 6]]);
+    ['contraseña', 'Ley 1581', 'Ya está en la memoria', 'mensaje de origen', 'ya no está vigente', 'Una persona escribió'].forEach((text, i) => expect(refused[i].reason).toContain(text));
+    expect(JSON.stringify(refused)).not.toMatch(/Verano2026|Quintero|1020456789/);
+  });
+  it('a full memory is a reason too', async () => {
+    db.rows = Array.from({ length: 300 }, (_, i) => row(i + 1, `Dato ${i}`));
+    expect((await apply(add('Se usa el envase de vidrio.'))).refused).toMatchObject([{ index: 0, reason: expect.stringContaining('300') }]);
   });
   it('the same fact twice in one batch enters once, and two amounts are two facts', async () => {
     expect(await apply(add('Se usa el envase de vidrio.'), add('se usa el envase de VIDRIO'))).toMatchObject({ added: 1, skipped: 1 });

@@ -26,11 +26,12 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
   const [form, setForm] = useState<(typeof EMPTY & { id?: number }) | null>(null);
   const [erasing, setErasing] = useState<MemoryItem | null>(null);
   const [saving, setSaving] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     const r = await apiGet<Answer>(`${base}/memoria`);
+    setError(r.ok ? '' : r.error);
     if (r.ok) setData(r.data);
-    else setError(r.error);
   }, [base]);
   useEffect(() => void load(), [load]);
 
@@ -45,17 +46,33 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
     await load();
   };
 
-  if (error) return <Alert color='red'>{error}</Alert>;
-  if (!data) return <Loader size='sm' />;
+  const retry = async () => {
+    setRetrying(true);
+    await load();
+    setRetrying(false);
+  };
+
+  const failed = error && (
+    <Alert color='red' data-testid='project-memory-error'>
+      <Stack gap='xs' align='flex-start'>
+        <Text size='sm'>{error}</Text>
+        <Button size='xs' variant='light' color='red' loading={retrying} onClick={() => void retry()}>
+          Reintentar
+        </Button>
+      </Stack>
+    </Alert>
+  );
+  if (!data) return failed || <Loader size='sm' />;
   const active = data.items.filter((m) => m.status === 'active');
   const shown = old ? data.items : active;
 
   return (
     <Stack gap='sm' data-testid='project-memory'>
+      {failed}
       <Alert variant='light' color='blue' radius='md' icon={<IconBrain size={18} />} py={8}>
         <Text size='xs'>
           Lo que los asistentes recuerdan de este proyecto: decisiones, acuerdos, responsables y puntos abiertos, con el mensaje de donde salió. Todos los miembros lo ven. No sale a otros
-          proyectos ni a los chats privados. Si algo está mal, corríjalo aquí.
+          proyectos ni a los chats privados. {data.canEdit ? 'Si algo está mal, corríjalo aquí.' : 'Si algo está mal, avise al dueño o a un editor del proyecto.'}
         </Text>
       </Alert>
       <Group justify='space-between' gap='xs'>
@@ -169,7 +186,7 @@ export function ProjectMemory({ base, onOpenConversation }: { base: string; onOp
             <Select label='Tipo' data={Object.entries(MEMORY_KINDS).map(([value, label]) => ({ value, label }))} value={form.kind} onChange={(v) => v && setForm({ ...form, kind: v as MemoryKind })} allowDeselect={false} />
             <Textarea label='Texto' autosize minRows={3} maxLength={MAX_MEMORY_BODY} value={form.body} onChange={(e) => setForm({ ...form, body: e.currentTarget.value })} data-testid='project-memory-body' />
             <TextInput label='Responsable (opcional)' maxLength={200} value={form.responsible} onChange={(e) => setForm({ ...form, responsible: e.currentTarget.value })} />
-            <TextInput type='date' label='Fecha' value={form.date} onChange={(e) => setForm({ ...form, date: e.currentTarget.value })} />
+            <TextInput type='date' label='Fecha' description='Si la deja vacía, se guarda la fecha de hoy.' value={form.date} onChange={(e) => setForm({ ...form, date: e.currentTarget.value })} />
             <Button
               loading={saving}
               disabled={form.body.trim().length < 5}
