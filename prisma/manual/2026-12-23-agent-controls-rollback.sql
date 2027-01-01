@@ -1,3 +1,4 @@
+-- WARNING: this DELETES all the rules, the settings and their history. They cannot be recovered. EXPORT them before you run it.
 -- ROLLBACK of 2026-12-23-agent-controls (TEST or PROD).
 -- The code works without these tables: the page says that they are not installed. An agent that reads its controls
 -- keeps the last valid ones without write access for 24 hours and then stops. All rules and their history are lost.

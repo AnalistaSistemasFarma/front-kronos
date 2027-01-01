@@ -1,5 +1,5 @@
 -- PROD (KRONOSDB). Same script for TEST and PROD.
--- Assignable permission of the page of agent controls. It only allows to look; changes need an administrator (server check).
+-- Assignable permission of the page of agent controls. It only allows to look; changes need 2026-12-30-agent-controls-manage-permission (server check).
 -- Additive and idempotent: one row in subprocess. Nobody receives it here.
 -- ORDER: after 2026-12-23-agent-controls. ROLLBACK: 2026-12-23-agent-controls-permission-rollback.sql
 

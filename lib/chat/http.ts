@@ -48,8 +48,8 @@ export function payloadTooLarge(message: string) {
  * del middleware y la ruta respondía «El cuerpo debe ser un objeto JSON o un
  * formulario multipart/form-data.», que no dice que el problema es el tamaño.
  */
-export function rejectOversizedBody(request: Request) {
-  const error = getRequestBodySizeError(request.headers.get('content-length'));
+export function rejectOversizedBody(request: Request, maxBytes?: number) {
+  const error = getRequestBodySizeError(request.headers.get('content-length'), maxBytes);
   return error ? payloadTooLarge(error) : null;
 }
 
