@@ -8,11 +8,10 @@ import { expect, test, type Page } from '@playwright/test';
 
 const CAPTURAS = process.env.FORMACION_CAPTURAS;
 // El calendario abre en el mes actual: los cumpleaños se piden para el mes que se ve y se ubican por día.
-const hoy = new Date();
-const año = hoy.getFullYear();
-const mes = String(hoy.getMonth() + 1).padStart(2, '0');
-const DIA = `${año}-${mes}-10`;
-const OTRO = `${año}-${mes}-20`;
+// The month of the browser (Bogota), not of the server of the tests (UTC): from 19:00 of the last day they are not the same.
+const MONTH = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).slice(0, 7);
+const DIA = `${MONTH}-10`;
+const OTRO = `${MONTH}-20`;
 
 const PERSONAS = {
   [DIA]: [
@@ -79,7 +78,7 @@ test.describe('Portal TH · Cumpleaños en el calendario', () => {
     await expect(eventos).toContainText('MORA PINTO JUAN');
     await expect(eventos).not.toContainText('ACOSTA RUIZ');
     // un día cualquiera sin cumpleaños
-    await calendario(page).locator(`[data-fecha="${año}-${mes}-12"]`).click();
+    await calendario(page).locator(`[data-fecha="${MONTH}-12"]`).click();
     await expect(page.getByTestId('eventos-titulo')).toContainText('12 de');
     // Only the events of the day: an empty day also names the next event, which is a birthday in January.
     await expect(eventos.getByTestId('evento-item').filter({ hasText: 'CUMPLEAÑOS' })).toHaveCount(0);
