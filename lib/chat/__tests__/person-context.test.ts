@@ -35,7 +35,7 @@ beforeEach(() => {
   m.module.mockResolvedValue([{ idCompany: 1 }]);
   for (const list of [m.messages, m.projects]) list.mockResolvedValue([]);
   m.project.mockResolvedValue(null);
-  m.members.mockResolvedValue(3);
+  m.members.mockResolvedValue(2);
   m.conversations.mockResolvedValue([{ id: 44, title: 'T', project: { id_project: 5, name: 'P' } }]);
   m.raw.mockResolvedValue([]);
   m.events.mockResolvedValue([]);
@@ -175,9 +175,17 @@ describe('projects', () => {
     expect(m.file.mock.calls[0][0].where.project).toMatchObject({ members: { some: { id_user: 'ana' } } });
   });
 
+  it('a direct chat has no other readers', async () => {
+    m.gate.mockResolvedValue({ id: 70, kind: 'direct', idUser: 'ana' });
+    expect(await (await ask('view=digest')).json()).toMatchObject({ otherReaders: 0 });
+    expect(m.members).not.toHaveBeenCalled();
+  });
+
   it('the digest of a project leaves that project out and says how many others read', async () => {
     const digest = await (await ask('view=digest')).json();
     expect(m.projects.mock.calls[0][0].where.id_project).toEqual({ not: 5 });
     expect(digest).toMatchObject({ otherReaders: 2, everyProject: false, person: { name: 'Ana' } });
+    // A deactivated member does not read, and the person is not another reader.
+    expect(m.members.mock.calls.at(-1)![0].where).toEqual({ id_project: 5, id_user: { not: 'ana' }, user: { isActive: true } });
   });
 });

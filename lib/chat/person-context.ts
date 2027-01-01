@@ -212,16 +212,17 @@ async function projects(agent: ChatAgentIdentity, person: TurnPerson, take: numb
 /** Short, for every turn. Without texts of other people: the last messages of each project are the ones of this person and of the agent. */
 export async function personDigest(agent: ChatAgentIdentity, person: TurnPerson, since: number | null = null) {
   const list = await projects(agent, person, DIGEST_PROJECTS);
-  const [chat, own, readers] = await Promise.all([
+  const [chat, own, otherReaders] = await Promise.all([
     person.idProject ? messages(await directOf(agent, person), '', { since, size: DIGEST_CHARS, take: DIGEST_MESSAGES }) : { messages: [] },
     prisma.chatMessage.findMany({
       where: { role: 'user', id_user_author: person.id, conversation: { kind: 'project', archived: false, id_agent: agent.idAgent, id_project: { in: list.map((p) => p.idProject) } } },
       orderBy: { id: 'desc' }, take: 24, select: { ...messageSelect, conversation: { select: { id_project: true, title: true } } },
     }),
-    person.idProject ? prisma.chatProjectMember.count({ where: { id_project: person.idProject } }) : 1,
+    // Only people who can still sign in: a deactivated member reads nothing.
+    person.idProject ? prisma.chatProjectMember.count({ where: { id_project: person.idProject, id_user: { not: person.id }, user: { isActive: true } } }) : 0,
   ]);
   return {
-    person: { name: person.name, email: person.email }, everyProject: person.elevated !== null, otherReaders: Math.max(0, readers - 1), chat: chat.messages,
+    person: { name: person.name, email: person.email }, everyProject: person.elevated !== null, otherReaders, chat: chat.messages,
     projects: list.map((p) => ({
       ...p,
       lastFromPerson: own.filter((m) => m.conversation.id_project === p.idProject).slice(0, 3).reverse()
