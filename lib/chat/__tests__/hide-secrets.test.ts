@@ -32,11 +32,38 @@ describe('hideSecrets', () => {
     ['El indicador clave de la contraseña del portal es Azul2026', 'El indicador clave de la contraseña del portal es [dato reservado]'],
     [`La clave del portal es FR-${'1'.repeat(80)}`, 'La clave del portal es [dato reservado]'],
     ['API_KEY=abcdef', 'API_KEY=[dato reservado]'],
+    ['Contraseña del portal: Verano2026*', 'Contraseña del portal: [dato reservado]'],
+    ['Contraseña del wifi: perrito', 'Contraseña del wifi: [dato reservado]'],
+    ['Contraseña (portal) = Verano2026', 'Contraseña (portal) = [dato reservado]'],
+    ['**Contraseña del portal de la empresa**: Verano2026', '**Contraseña del portal de la empresa**: [dato reservado]'],
+    ['Clave de acceso: perrito', 'Clave de acceso: [dato reservado]'],
+    ['La clave del portal: Azul2026', 'La clave del portal: [dato reservado]'],
+    ['La clave de la caja fuerte: 482913', 'La clave de la caja fuerte: [dato reservado]'],
+    ['usuario: demo pass: perrito', 'usuario: demo pass: [dato reservado]'],
+    ['DB_PASS=perrito', 'DB_PASS=[dato reservado]'],
+    ['usuario demo password Verano2026*', 'usuario demo password [dato reservado]'],
+    ['La contraseña Verano2026* no sirve', 'La contraseña [dato reservado] no sirve'],
+    ['Use la clave Azul2026', 'Use la clave [dato reservado]'],
+    ['PIN de la tarjeta: 4829', 'PIN de la tarjeta: [dato reservado]'],
+    ['https://demo:perrito@example.com/a', 'https://demo:[dato reservado]@example.com/a'],
+    ['postgres://demo:p@ss1@db.example.com', 'postgres://demo:[dato reservado]@db.example.com'],
   ])('hides the value: %s', (text, expected) => {
     expect(hideSecrets(text)).toBe(expected);
   });
   it.each([
     'La clave del éxito es la constancia',
+    'La clave del éxito: trabajar en equipo',
+    'La palabra clave del portal: inicio',
+    'La clave del cierre: 15/01/2027',
+    'La clave del mes: 98,5%',
+    'La política de contraseñas: mínimo doce caracteres',
+    'Hay que cambiar la contraseña del portal cada trimestre',
+    'Use la clave FR-123',
+    'Actividad clave 2026',
+    'El bypass: abierto',
+    'https://example.com:8460/a/b@c',
+    'Contraseña del portal: [dato reservado]',
+    'https://demo:[dato reservado]@example.com',
     'La clave del éxito es trabajar!',
     'La clave del plan. El total es 2026-01',
     'La clave del proceso de compra de la empresa de este grupo es R2D2',
@@ -72,7 +99,7 @@ describe('hideSecrets', () => {
   ])('keeps the code of a document or an item: %s', (text) => {
     expect(hideSecrets(text)).toBe(text);
   });
-  it('hides more than before only in the form "... es <value>"', () => {
+  it('an adjective is not a label', () => {
     const hidden = [
       ['DB_CLAVE=Farma@2026.co', 'DB_CLAVE=[dato reservado]'],
       ['Usuario jperez clave: Admin@123.com', 'Usuario jperez clave: [dato reservado]'],
@@ -84,11 +111,10 @@ describe('hideSecrets', () => {
       'Fecha clave del cierre: 15/01/2027',
       'Artículo clave de inventario: PT0045',
       'La persona clave del proyecto: ana.perez@example.com',
-      'La clave del portal: Azul2026',
     ];
     for (const text of visible) expect(hideSecrets(text)).toBe(text);
   });
-  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa ', 'clave a es A1-', 'clave del documento ', 'la clave ', '- ', ' ', '\t', 'la ', 'la clave de a es $1.'])('reads a long text of "%s" in linear time', (piece) => {
+  it.each(['clave ', 'clave a ', 'clave es ', 'a ', 'clave: a', 'a.', 'clave\t\t\t', 'clave a a a a a a es aaaa ', 'clave a es A1-', 'clave del documento ', 'la clave ', '- ', ' ', '\t', 'la ', 'la clave de a es $1.', 'contraseña a ', 'contraseña a: ', 'pass ', 'pass:', 'la clave a: ', 'la clave A1', 'password a1', 'contraseña (a) ', 'https://a:', 'a://b:c@', '://', 'la clave de acceso '])('reads a long text of "%s" in linear time', (piece) => {
     const text = piece.repeat(Math.ceil(200_000 / piece.length));
     const start = performance.now();
     hideSecrets(text);
