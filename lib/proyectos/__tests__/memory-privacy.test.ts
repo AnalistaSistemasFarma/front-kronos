@@ -25,6 +25,27 @@ describe('what never enters the memory of a project', () => {
     ['La contraseña del portal es [dato reservado]', null],
   ])('normal work passes: %s', (body, responsible) => expect(problem(body, responsible)).toBeNull());
 
+  it.each(['Contraseña del portal: Verano2026*', 'Clave de acceso: perrito', 'pass: perrito', 'password Verano2026*', 'https://demo:perrito@example.com'])('a secret far from its label: %s', (body) => {
+    expect(problem(body)).toContain('contraseña');
+  });
+  it.each([
+    'Documento 1020456789', 'Documento: 1.020.456.789', 'Documento No. 71345678', 'Ahorros 12345678901', 'Cuenta de ahorros Bancolombia 123-456789-01', 'En tratamiento de quimioterapia', 'Sigue en tratamiento psicológico',
+    'Tiene diabetes', 'Padece de hipertensión', 'Es diabético', '5.000.000 mensuales', 'Son 5 millones al mes', '$ 5.000.000 / mes',
+  ])('a short private fact without a name: %s', (body) => {
+    expect(problem(body)).toContain('Ley 1581');
+    expect(problem(body, 'Pedro Quintero')).toContain('Ley 1581');
+  });
+  it.each([
+    'El documento 4500012345 está en SAP.', 'El ahorro fue de 12.500.000 pesos.', 'El tratamiento de datos lo revisa el comité.', 'El producto está indicado para el tratamiento de diabetes.',
+    'El presupuesto es de 5.000.000 mensuales.', 'Se entregan 1.200.000 unidades mensuales.', 'El sistema tiene dos ambientes.', 'El documento FR-123 se publica en enero.', 'La clave del éxito: trabajar en equipo.',
+  ])('normal work near these rules passes: %s', (body) => expect(problem(body)).toBeNull());
+  it('reads a long text in linear time', () => {
+    for (const piece of ['documento ', 'documento : ', 'ahorros 1 ', '1.000', '1 ', 'tratamiento de la ', 'revisa la nomina ', 'la nomina de a se ', ' ']) {
+      const start = performance.now();
+      problem(piece.repeat(Math.ceil(5000 / piece.length)), 'Pedro Quintero');
+      expect(performance.now() - start).toBeLessThan(1500);
+    }
+  });
   /** Who does the task is not who receives the pay. */
   it.each([
     'Las comisiones se calculan con la tabla del sistema.', 'Revisa las comisiones del trimestre.', 'La nómina se aprueba antes del cierre.', 'Liquidar la nómina y enviar el archivo.',
@@ -34,6 +55,7 @@ describe('what never enters the memory of a project', () => {
     'Recibe comisiones', 'Comisión: 5.000.000', 'Comisiones altas este mes', 'Su comisión se calcula con la tabla del sistema.', 'Las comisiones se calculan al 5 % de la venta.',
     'Las comisiones se calculan al cinco por ciento.', 'Se aprobó un bono por desempeño', 'Revisa el informe. Bono pendiente.', 'Revisa la nómina y gana comisiones', 'Revisa la nómina. Fue despedido.', 'Revisa el informe. Fue despedido.',
     'Las comisiones se calculan con su sueldo', 'Revisa la nómina. Tiene cáncer.', 'Fue despedido', 'Diagnóstico: cáncer', 'Revisa la nómina. Embargo en curso.',
+    'Las comisiones se calculan altas', 'Liquidar la prima por retiro', 'Aprueba la liquidación por renuncia', 'Aprueba la liquidacion por renuncia', 'Revisa la nómina atrasada', 'Aprueba la liquidación por mutuo acuerdo',
   ])('still refused beside a person: %s', (body) => expect(problem(body, 'Pedro Quintero')).toContain('Ley 1581'));
   it('a person in the body is always read complete', () => {
     expect(problem('Las comisiones de Pedro se calculan con la tabla.', 'Luis Gómez')).toContain('Ley 1581');
