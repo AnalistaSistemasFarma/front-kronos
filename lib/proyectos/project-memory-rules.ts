@@ -8,6 +8,7 @@ export type MemoryStatus = keyof typeof MEMORY_STATUS;
 export const MAX_MEMORY_BODY = 600;
 export const MAX_AGENT_OPERATIONS = 12;
 export const MAX_ACTIVE_MEMORY = 300;
+const OLDEST_DAY = '2000-01-01';
 
 export interface MemoryItem {
   id: number;
@@ -25,6 +26,7 @@ export interface MemoryItem {
   byAgent: boolean;
   updatedBy: string | null;
   updatedAt: string | null;
+  createdAt: string;
 }
 
 export interface MemoryInput {
@@ -46,8 +48,14 @@ export function validateMemory(raw: Record<string, unknown>, today: string): Che
   const body = one(raw.body, MAX_MEMORY_BODY);
   if (body.length < 5) return { error: 'Escriba el texto.' };
   const date = raw.date === undefined || raw.date === null || raw.date === '' ? today : String(raw.date);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)) || date > today) return { error: 'La fecha no es válida o es futura.' };
+  if (!isDay(date) || date > today) return { error: 'La fecha no es válida o es futura.' };
   return { value: { kind, body, responsible: one(raw.responsible, 200) || null, date } };
+}
+
+/** A day that exists: `Date.parse` alone turns 2026-02-30 into another day. */
+function isDay(date: string): boolean {
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(date) : NaN;
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === date && date >= OLDEST_DAY;
 }
 
 const id = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -70,20 +78,30 @@ export function validateOperations(raw: unknown, today: string): Check<MemoryOpe
   return { value: out };
 }
 
+const plainText = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Every number of the text, sorted, and if it says "no". "10 días" and "20 días" are two facts; "1.000" and "1000" are one number. */
+const exactPart = (t: string) => [...(t.match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/[.,]$/, '').replace(/[.,](?=\d{3}\b)/g, '')).sort(), /\bno\b/.test(t)].join('|');
+
 /** The same fact written again. What a person removed never comes back through an agent. */
 export function sameMemory(a: string, b: string): boolean {
-  const words = (t: string) => new Set(t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
-  const x = words(a);
-  const y = words(b);
+  const [one, other] = [plainText(a), plainText(b)];
+  if (exactPart(one) !== exactPart(other)) return false;
+  const words = (t: string) => new Set(t.match(/[a-z]{3,}/g) ?? []);
+  const [x, y] = [words(one), words(other)];
   if (!x.size || !y.size) return false;
   const shared = [...x].filter((w) => y.has(w)).length;
   return shared / Math.max(x.size, y.size) >= 0.85;
 }
 
+/** A person wrote it or corrected it. Only a later message of a person changes it. */
+export const isOfPerson = (item: Pick<MemoryItem, 'byAgent' | 'updatedBy'>) => !item.byAgent || Boolean(item.updatedBy);
+
 /** A person wrote or corrected the item after that message: the message does not bring the old version back. `sentAt`: ISO, UTC. */
-export function personHasLastWord(item: Pick<MemoryItem, 'byAgent' | 'updatedBy' | 'updatedAt' | 'date'>, sentAt: string): boolean {
-  if (item.updatedBy && item.updatedAt) return sentAt <= item.updatedAt;
-  return !item.byAgent && sentAt.slice(0, 10) < item.date;
+export function personHasLastWord(item: Pick<MemoryItem, 'byAgent' | 'updatedBy' | 'updatedAt' | 'createdAt'>, sentAt: string): boolean {
+  return isOfPerson(item) && sentAt <= (item.updatedAt ?? item.createdAt);
 }
+
+/** A person deleted the text for ever. Only who and when stay. */
+export const isErased = (item: Pick<MemoryItem, 'status' | 'body'>) => item.status === 'removed' && item.body === '';
 
 export const memoryLine = (m: Pick<MemoryItem, 'kind' | 'body' | 'responsible'>) => `${MEMORY_KINDS[m.kind]}: ${m.body}${m.responsible ? ` (${m.responsible})` : ''}`;
