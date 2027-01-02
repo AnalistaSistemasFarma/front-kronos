@@ -6,7 +6,7 @@
  * The limit of the author is kept, but never above the available width, and the shape is kept too.
  */
 const IMG_TAG = /<img\b[^>]*>/gi;
-const LENGTH = /^(\d{0,6}(?:\.\d{1,8})?)(px|pt|pc|in|cm|mm)?$/i;
+const LENGTH = /^([\d.]{1,15})(px|pt|pc|in|cm|mm)?$/i;
 /** Word and Outlook write sizes in points or inches. */
 const UNIT_PIXELS: Record<string, number> = { px: 1, pt: 96 / 72, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4 };
 
